@@ -29,6 +29,7 @@ from macao_iso.geo import (
     TILE_SIZE,
     image_to_png_bytes,
     load_config,
+    plan_masked_serpentine_tiles,
     plan_serpentine_tiles,
     png_bytes_to_image,
     quadrant_to_tile_center,
@@ -101,9 +102,14 @@ def _resolve_auth(cli_token: str | None) -> tuple[str, str]:
     sys.exit(2)
 
 
-def _wait_for_tile_ready(page, timeout_s: float) -> dict:
-    deadline = time.time() + timeout_s
-    last_stats = {}
+def _wait_for_tile_ready(
+    page, timeout_s: float, allow_empty: bool = False
+) -> tuple[str, dict]:
+    start = time.time()
+    deadline = start + timeout_s
+    last_stats: dict = {}
+    empty_since: float | None = None
+
     while time.time() < deadline:
         stats = page.evaluate(
             "() => (window.MACAO_STUDIO ? window.MACAO_STUDIO.getStats() : null)"
@@ -113,11 +119,77 @@ def _wait_for_tile_ready(page, timeout_s: float) -> dict:
             if stats.get("error"):
                 raise RuntimeError(f"3D Tiles 加载报错: {stats['error']}")
             if stats.get("tilesLoaded"):
-                return stats
+                return "ready", stats
+
+            if (
+                allow_empty
+                and stats.get("tilesetLoaded")
+                and stats.get("downloading") == 0
+                and stats.get("parsing") == 0
+                and stats.get("visibleTiles") == 0
+                and (time.time() - start) >= 2.0
+            ):
+                if empty_since is None:
+                    empty_since = time.time()
+                elif time.time() - empty_since >= 4.0:
+                    return "empty", stats
+            else:
+                empty_since = None
         time.sleep(0.3)
+
     raise TimeoutError(
         f"等待瓦片加载超时（{timeout_s}s）。最后状态: {last_stats}"
     )
+
+
+def _open_session_page(
+    playwright,
+    headless: bool,
+    port: int,
+    config: dict,
+    auth_param: str,
+    auth_token: str,
+    qx: int,
+    qy: int,
+):
+    width_px = int(config.get("width_px", TILE_SIZE))
+    height_px = int(config.get("height_px", TILE_SIZE))
+    azimuth = float(config["camera_azimuth_degrees"])
+    elevation = float(config["camera_elevation_degrees"])
+    view_height = float(config["view_height_meters"])
+    target_height = float(config.get("target_height_meters", 0))
+
+    lat, lon = quadrant_to_tile_center(config, qx, qy)
+    initial_query = urllib.parse.urlencode(
+        {
+            "export": "true",
+            "lat": f"{lat:.7f}",
+            "lon": f"{lon:.7f}",
+            "azimuth": azimuth,
+            "elevation": elevation,
+            "view_height": view_height,
+            "target_height": target_height,
+            "width": width_px,
+            "height": height_px,
+            auth_param: auth_token,
+        }
+    )
+    initial_url = f"http://localhost:{port}/?{initial_query}"
+
+    browser = _launch_browser(playwright, headless=headless)
+    try:
+        page = browser.new_page(viewport={"width": width_px, "height": height_px})
+        page.on("pageerror", lambda e: print(f"⚠️ 页面错误: {e}"))
+        page.on("crash", lambda: print("💥 浏览器标签页崩溃"))
+        page.goto(initial_url, wait_until="domcontentloaded", timeout=60_000)
+        page.wait_for_function("() => Boolean(window.MACAO_STUDIO)", timeout=30_000)
+        return browser, page
+    except Exception:
+        try:
+            browser.close()
+        except Exception:
+            pass
+        raise
 
 
 def _launch_browser(playwright, headless: bool):
@@ -147,15 +219,23 @@ def run_batch(args: argparse.Namespace) -> None:
 
     config = load_config(args.config)
     if args.preset:
-        x_min, y_min, x_max, y_max = PRESETS[args.preset]["bounds"]
-        preset_desc = f"{args.preset} — {PRESETS[args.preset]['label']}"
+        preset_info = PRESETS[args.preset]
+        x_min, y_min, x_max, y_max = preset_info["bounds"]
+        preset_desc = f"{args.preset} — {preset_info['label']}"
+        polygons = preset_info.get("polygons")
+        if polygons:
+            all_origins = plan_masked_serpentine_tiles(
+                config, x_min, y_min, x_max, y_max, polygons
+            )
+        else:
+            all_origins = plan_serpentine_tiles(x_min, y_min, x_max, y_max)
     else:
         if None in (args.x_min, args.y_min, args.x_max, args.y_max):
             raise ValueError("请指定 --preset，或同时指定 --x-min --y-min --x-max --y-max。")
         x_min, y_min, x_max, y_max = args.x_min, args.y_min, args.x_max, args.y_max
         preset_desc = f"自定义 ({x_min},{y_min})..({x_max},{y_max})"
+        all_origins = plan_serpentine_tiles(x_min, y_min, x_max, y_max)
 
-    all_origins = plan_serpentine_tiles(x_min, y_min, x_max, y_max)
     db_path, conn = init_db(args.gen_dir, config)
 
     pending_origins: list[tuple[int, int]] = []
@@ -166,8 +246,12 @@ def run_batch(args: argparse.Namespace) -> None:
             continue
         pending_origins.append((qx, qy))
 
+    recycle_every = max(1, int(args.recycle_every))
+    est_sessions = (len(pending_origins) + recycle_every - 1) // recycle_every
     print(f"🗺️ 区域: {preset_desc}")
-    print(f"🔐 数据源: {provider_label}（单会话复用模式，整批只消耗 1 次根会话）")
+    print(
+        f"🔐 数据源: {provider_label}（每 {recycle_every} 块回收会话，预计消耗 ~{est_sessions} 次根会话）"
+    )
     print(f"💾 数据库: {db_path}")
     print(
         f"🧩 总瓦片块: {len(all_origins)}（每块 2×2 象限），待抓取: {len(pending_origins)}，已跳过: {len(all_origins) - len(pending_origins)}"
@@ -190,93 +274,148 @@ def run_batch(args: argparse.Namespace) -> None:
         view_height = float(config["view_height_meters"])
         target_height = float(config.get("target_height_meters", 0))
 
-        first_qx, first_qy = pending_origins[0]
-        first_lat, first_lon = quadrant_to_tile_center(config, first_qx, first_qy)
-        initial_query = urllib.parse.urlencode(
-            {
-                "export": "true",
-                "lat": f"{first_lat:.7f}",
-                "lon": f"{first_lon:.7f}",
-                "azimuth": azimuth,
-                "elevation": elevation,
-                "view_height": view_height,
-                "target_height": target_height,
-                "width": width_px,
-                "height": height_px,
-                auth_param: auth_token,
-            }
-        )
-        initial_url = f"http://localhost:{args.port}/?{initial_query}"
-
+        saved_tiles = 0
+        empty_skipped = 0
+        failed_tiles: list[tuple[int, int, str]] = []
         batch_start = time.time()
-        with sync_playwright() as p:
-            browser = _launch_browser(p, headless=args.headless)
-            try:
-                page = browser.new_page(viewport={"width": width_px, "height": height_px})
-                page.on("pageerror", lambda e: print(f"⚠️ 页面错误: {e}"))
-                page.on("crash", lambda: print("💥 浏览器标签页崩溃"))
-                print("⏳ 正在建立唯一 3D Tiles 会话并等待首块加载...")
-                page.goto(initial_url, wait_until="domcontentloaded", timeout=60_000)
-                page.wait_for_function("() => Boolean(window.MACAO_STUDIO)", timeout=30_000)
 
+        with sync_playwright() as p:
+            browser = None
+            page = None
+            tiles_in_session = 0
+            try:
                 for idx, (qx, qy) in enumerate(pending_origins, start=1):
                     tile_start = time.time()
                     lat, lon = quadrant_to_tile_center(config, qx, qy)
 
-                    if idx > 1:
-                        page.evaluate(
-                            "p => window.MACAO_STUDIO.moveTo(p)",
-                            {
-                                "lat": lat,
-                                "lon": lon,
-                                "azimuth": azimuth,
-                                "elevation": elevation,
-                                "viewHeight": view_height,
-                                "targetHeight": target_height,
-                            },
-                        )
-                        time.sleep(0.25)
+                    for attempt in (1, 2):
+                        try:
+                            if page is None or tiles_in_session >= recycle_every:
+                                if browser is not None:
+                                    print(
+                                        f"♻️ 已处理 {tiles_in_session} 块，回收浏览器会话以释放内存..."
+                                    )
+                                    try:
+                                        browser.close()
+                                    except Exception:
+                                        pass
+                                    browser = None
+                                    page = None
+                                print(
+                                    f"⏳ 建立 3D Tiles 会话（起始块 ({qx:>3},{qy:>3})）..."
+                                )
+                                browser, page = _open_session_page(
+                                    p,
+                                    headless=args.headless,
+                                    port=args.port,
+                                    config=config,
+                                    auth_param=auth_param,
+                                    auth_token=auth_token,
+                                    qx=qx,
+                                    qy=qy,
+                                )
+                                tiles_in_session = 0
+                            else:
+                                page.evaluate(
+                                    "p => window.MACAO_STUDIO.moveTo(p)",
+                                    {
+                                        "lat": lat,
+                                        "lon": lon,
+                                        "azimuth": azimuth,
+                                        "elevation": elevation,
+                                        "viewHeight": view_height,
+                                        "targetHeight": target_height,
+                                    },
+                                )
+                                time.sleep(0.25)
 
-                    _wait_for_tile_ready(page, timeout_s=args.timeout)
-                    tile_bytes = page.screenshot(
-                        type="png",
-                        clip={"x": 0, "y": 0, "width": width_px, "height": height_px},
-                    )
-                    tile_img = png_bytes_to_image(tile_bytes)
-                    quads = split_tile_into_quadrants(tile_img, quadrant_size=QUADRANT_SIZE)
+                            status, _stats = _wait_for_tile_ready(
+                                page, timeout_s=args.timeout, allow_empty=True
+                            )
+                            tiles_in_session += 1
+                            if status == "empty":
+                                empty_skipped += 1
+                                elapsed = time.time() - tile_start
+                                print(
+                                    f"[{idx:03d}/{len(pending_origins):03d}] "
+                                    f"tile ({qx:>3},{qy:>3}) @ ({lat:.5f}, {lon:.5f}) -> 🌊 无3D瓦片覆盖，跳过 ({elapsed:.1f}s)"
+                                )
+                                break
 
-                    for (dx, dy), quad_img in quads.items():
-                        upsert_quadrant_render(
-                            conn,
-                            config,
-                            qx + dx,
-                            qy + dy,
-                            image_to_png_bytes(quad_img),
-                        )
-                    conn.commit()
+                            tile_bytes = page.screenshot(
+                                type="png",
+                                clip={
+                                    "x": 0,
+                                    "y": 0,
+                                    "width": width_px,
+                                    "height": height_px,
+                                },
+                            )
+                            tile_img = png_bytes_to_image(tile_bytes)
+                            quads = split_tile_into_quadrants(
+                                tile_img, quadrant_size=QUADRANT_SIZE
+                            )
 
-                    elapsed = time.time() - tile_start
-                    print(
-                        f"[{idx:02d}/{len(pending_origins):02d}] "
-                        f"tile ({qx:>3},{qy:>3}) @ ({lat:.5f}, {lon:.5f}) -> 4 quadrants saved ({elapsed:.1f}s)"
-                    )
+                            for (dx, dy), quad_img in quads.items():
+                                upsert_quadrant_render(
+                                    conn,
+                                    config,
+                                    qx + dx,
+                                    qy + dy,
+                                    image_to_png_bytes(quad_img),
+                                )
+                            conn.commit()
+                            saved_tiles += 1
+
+                            elapsed = time.time() - tile_start
+                            print(
+                                f"[{idx:03d}/{len(pending_origins):03d}] "
+                                f"tile ({qx:>3},{qy:>3}) @ ({lat:.5f}, {lon:.5f}) -> 4 quadrants saved ({elapsed:.1f}s)"
+                            )
+                            break
+                        except Exception as exc:
+                            if browser is not None:
+                                try:
+                                    browser.close()
+                                except Exception:
+                                    pass
+                                browser = None
+                                page = None
+                            tiles_in_session = 0
+                            if attempt == 1:
+                                print(
+                                    f"🔄 块 ({qx:>3},{qy:>3}) 抓取异常，重建会话重试一次: {exc}"
+                                )
+                            else:
+                                failed_tiles.append((qx, qy, str(exc)))
+                                print(
+                                    f"⚠️ 跳过失败块 ({qx:>3},{qy:>3}): {exc}"
+                                )
             finally:
-                browser.close()
+                if browser is not None:
+                    try:
+                        browser.close()
+                    except Exception:
+                        pass
 
         stats = get_stats(conn)
         bounds = get_bounds(conn)
         total_elapsed = time.time() - batch_start
         print(
             f"\n🎉 批量抓取完成！耗时 {total_elapsed:.1f}s | "
+            f"本次保存: {saved_tiles} 块 | 无瓦片跳过: {empty_skipped} 块 | 失败: {len(failed_tiles)} 块 | "
             f"库内象限: {stats['rendered']} 已渲染 / {stats['generated']} 已像素化"
         )
+        if failed_tiles:
+            coords = ", ".join(f"({qx},{qy})" for qx, qy, _ in failed_tiles)
+            print(f"⚠️ 失败块坐标: {coords}")
 
-        # Auto-export stitched preview PNG (capped at 4096px wide)
+        # Auto-export stitched preview PNG (capped at 2048px max dimension to stay low-RAM)
         if bounds:
             full_w = bounds["width_q"] * QUADRANT_SIZE
             full_h = bounds["height_q"] * QUADRANT_SIZE
             max_dim = max(full_w, full_h)
-            scale = min(1.0, 4096.0 / max_dim) if max_dim > 0 else 1.0
+            scale = min(1.0, 2048.0 / max_dim) if max_dim > 0 else 1.0
             preview_img = stitch_region(conn, layer="render", scale=scale)
             preview_path = args.gen_dir / "preview_render.png"
             preview_img.save(preview_path, format="PNG")
@@ -313,7 +452,7 @@ def main() -> None:
         "--preset",
         choices=list(PRESETS.keys()),
         default=None,
-        help="预设区域: mini (4×4) | core (8×8) | peninsula (16×16)",
+        help="预设区域: mini | core | peninsula | macau_peninsula | macau_bridges | macau_taipa_cotai | macau_coloane | macau_full",
     )
     parser.add_argument("--x-min", type=int, default=None, help="自定义象限 X 最小值")
     parser.add_argument("--y-min", type=int, default=None, help="自定义象限 Y 最小值")
@@ -336,6 +475,12 @@ def main() -> None:
         type=float,
         default=60.0,
         help="单块 3D 瓦片等待超时秒数（默认: 60）",
+    )
+    parser.add_argument(
+        "--recycle-every",
+        type=int,
+        default=40,
+        help="每抓取多少块回收一次浏览器会话以防内存泄漏（默认: 40）",
     )
     parser.add_argument(
         "--headless",

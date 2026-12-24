@@ -17,12 +17,17 @@ from macao_iso.db import (
     upsert_quadrant_render,
 )
 from macao_iso.geo import (
+    MACAU_POLYGONS,
+    PRESETS,
     QUADRANT_SIZE,
     TILE_SIZE,
     build_infill_template,
     calculate_offset,
     image_to_png_bytes,
+    latlon_to_quadrant,
+    plan_masked_serpentine_tiles,
     plan_serpentine_tiles,
+    point_in_polygon,
     quadrant_to_tile_center,
     split_tile_into_quadrants,
 )
@@ -172,3 +177,38 @@ def test_db_roundtrip_and_stitch(tmp_path: Path):
     assert gen_only.getpixel((384, 384)) == c_gen
 
     conn.close()
+
+
+def test_latlon_to_quadrant_roundtrip():
+    for qx, qy in [(0, 0), (-4, -5), (12, 24), (-14, 41)]:
+        lat, lon = quadrant_to_tile_center(SAMPLE_CONFIG, qx, qy)
+        fx, fy = latlon_to_quadrant(SAMPLE_CONFIG, lat, lon)
+        assert abs(fx - (qx + 1.0)) < 1e-6
+        assert abs(fy - (qy + 1.0)) < 1e-6
+
+
+def test_macau_full_masked_tiles_parity_and_landmarks():
+    preset = PRESETS["macau_full"]
+    x_min, y_min, x_max, y_max = preset["bounds"]
+    origins = plan_masked_serpentine_tiles(
+        SAMPLE_CONFIG, x_min, y_min, x_max, y_max, preset["polygons"]
+    )
+    assert 450 <= len(origins) <= 520
+    # Every origin must match core parity (even qx, odd qy)
+    assert all(qx % 2 == 0 and qy % 2 == 1 for qx, qy in origins)
+    # Key landmarks across Peninsula, Bridges, Taipa, Cotai, Airport, and Coloane
+    landmarks = [
+        (22.2155, 113.5495),  # Portas do Cerco
+        (22.1906, 113.5432),  # Grand Lisboa
+        (22.1797, 113.5367),  # Macau Tower
+        (22.1710, 113.5400),  # Sai Van Bridge
+        (22.1536, 113.5565),  # Taipa Village
+        (22.1465, 113.5608),  # Cotai Strip
+        (22.1495, 113.5915),  # Macau Airport
+        (22.1335, 113.5915),  # Airport South Runway
+        (22.1173, 113.5515),  # Coloane Village
+        (22.1205, 113.5735),  # Hac Sa Beach
+        (22.1065, 113.5610),  # Coloane South Tip
+    ]
+    for lat, lon in landmarks:
+        assert any(point_in_polygon(lat, lon, poly) for poly in MACAU_POLYGONS.values())

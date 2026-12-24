@@ -21,6 +21,30 @@ QUADRANT_OFFSETS: list[tuple[int, int]] = [
     (1, 1),  # BR (index 3)
 ]
 
+# Approximate Macau SAR land + cross-harbour bridge polygons in (lat, lon)
+MACAU_POLYGONS: dict[str, list[tuple[float, float]]] = {
+    "peninsula": [
+        (22.2175, 113.5360), (22.2185, 113.5535), (22.2145, 113.5675),
+        (22.2085, 113.5775), (22.1985, 113.5775), (22.1920, 113.5625),
+        (22.1850, 113.5520), (22.1775, 113.5415), (22.1775, 113.5325),
+        (22.1865, 113.5290), (22.2040, 113.5345),
+    ],
+    "bridges": [
+        (22.1840, 113.5315), (22.1955, 113.5680), (22.1930, 113.5780),
+        (22.1650, 113.5810), (22.1605, 113.5355),
+    ],
+    "taipa_cotai": [
+        (22.1665, 113.5375), (22.1680, 113.5825), (22.1605, 113.5970),
+        (22.1310, 113.5970), (22.1310, 113.5510), (22.1490, 113.5480),
+        (22.1580, 113.5405),
+    ],
+    "coloane": [
+        (22.1355, 113.5505), (22.1365, 113.5965), (22.1235, 113.5965),
+        (22.1155, 113.5890), (22.1045, 113.5665), (22.1045, 113.5490),
+        (22.1210, 113.5485),
+    ],
+}
+
 # Contiguous even-sized quadrant bounding boxes (x_min, y_min, x_max, y_max) inclusive
 PRESETS: dict[str, dict[str, Any]] = {
     "mini": {
@@ -34,6 +58,31 @@ PRESETS: dict[str, dict[str, Any]] = {
     "peninsula": {
         "label": "澳门半岛全核心（含旅游塔 / 西湾湖 / 东望洋 / 外港）",
         "bounds": (-8, -8, 7, 7),  # 16x16 quadrants = 64 tiles (8192x8192)
+    },
+    "macau_peninsula": {
+        "label": "澳门半岛全境（关闸 / 青洲 / 东望洋 / A区 / 妈阁 / 旅游塔）",
+        "bounds": (-10, -13, 24, 5),
+        "polygons": [MACAU_POLYGONS["peninsula"]],
+    },
+    "macau_bridges": {
+        "label": "跨海大桥走廊（西湾 / 嘉乐庇 / 友谊 / 澳门大桥）",
+        "bounds": (-12, 1, 22, 17),
+        "polygons": [MACAU_POLYGONS["bridges"]],
+    },
+    "macau_taipa_cotai": {
+        "label": "氹仔 + 路氹城 + 澳门机场",
+        "bounds": (-10, 11, 24, 37),
+        "polygons": [MACAU_POLYGONS["taipa_cotai"]],
+    },
+    "macau_coloane": {
+        "label": "路环全境（石排湾 / 路环市区 / 黑沙 / 竹湾 / 九澳）",
+        "bounds": (-16, 29, 22, 45),
+        "polygons": [MACAU_POLYGONS["coloane"]],
+    },
+    "macau_full": {
+        "label": "全澳全境（半岛 + 四大桥 + 氹仔 + 路氹 + 机场 + 路环）",
+        "bounds": (-16, -13, 24, 45),
+        "polygons": list(MACAU_POLYGONS.values()),
     },
 }
 
@@ -125,6 +174,62 @@ def quadrant_to_tile_center(
     )
 
 
+def latlon_to_quadrant(
+    config: dict[str, Any], lat: float, lon: float
+) -> tuple[float, float]:
+    """
+    Invert calculate_offset around config['seed'] to continuous quadrant coords.
+
+    Returns (qx, qy) where tile (0, 0) spans [0..2] x [0..2] and seed is at (1, 1).
+    """
+    seed_lat = float(config["seed"]["lat"])
+    seed_lng = float(config["seed"]["lng"])
+    view_height_meters = float(config["view_height_meters"])
+    viewport_height_px = int(config.get("height_px", TILE_SIZE))
+    azimuth_deg = float(config["camera_azimuth_degrees"])
+    elevation_deg = float(config["camera_elevation_degrees"])
+
+    elev_rad = math.radians(elevation_deg)
+    sin_elev = math.sin(elev_rad)
+    if abs(sin_elev) < 1e-6:
+        raise ValueError(f"Elevation {elevation_deg} is too close to 0/180.")
+
+    azimuth_rad = math.radians(azimuth_deg)
+    cos_a = math.cos(azimuth_rad)
+    sin_a = math.sin(azimuth_rad)
+
+    delta_north_meters = (lat - seed_lat) * 111111.0
+    delta_east_meters = (lon - seed_lng) * (111111.0 * math.cos(math.radians(seed_lat)))
+
+    delta_rot_x = delta_east_meters * cos_a - delta_north_meters * sin_a
+    delta_rot_y = delta_east_meters * sin_a + delta_north_meters * cos_a
+
+    shift_right_meters = delta_rot_x
+    shift_up_meters = -delta_rot_y * sin_elev
+
+    meters_per_pixel = view_height_meters / viewport_height_px
+    shift_x_px = shift_right_meters / meters_per_pixel
+    shift_y_px = shift_up_meters / meters_per_pixel
+
+    return shift_x_px / QUADRANT_SIZE + 1.0, -shift_y_px / QUADRANT_SIZE + 1.0
+
+
+def point_in_polygon(
+    lat: float, lon: float, polygon: list[tuple[float, float]]
+) -> bool:
+    """Ray-casting point-in-polygon check for (lat, lon) coordinates."""
+    inside = False
+    n = len(polygon)
+    for i in range(n):
+        y1, x1 = polygon[i]
+        y2, x2 = polygon[(i + 1) % n]
+        if ((y1 > lat) != (y2 > lat)) and (
+            lon < (x2 - x1) * (lat - y1) / (y2 - y1 + 1e-12) + x1
+        ):
+            inside = not inside
+    return inside
+
+
 def plan_serpentine_tiles(
     x_min: int, y_min: int, x_max: int, y_max: int
 ) -> list[tuple[int, int]]:
@@ -144,6 +249,36 @@ def plan_serpentine_tiles(
         for qx in row_xs:
             origins.append((qx, qy))
     return origins
+
+
+def plan_masked_serpentine_tiles(
+    config: dict[str, Any],
+    x_min: int,
+    y_min: int,
+    x_max: int,
+    y_max: int,
+    polygons: list[list[tuple[float, float]]],
+) -> list[tuple[int, int]]:
+    """
+    Filter serpentine 2x2 tile origins to those intersecting any target polygon.
+
+    Samples 9 points across each tile footprint (offsets -0.5, 0.0, 0.5) so coastal
+    tiles and narrow bridges are retained without capturing empty ocean.
+    """
+    selected: list[tuple[int, int]] = []
+    for qx, qy in plan_serpentine_tiles(x_min, y_min, x_max, y_max):
+        hit = False
+        for ox in (-0.5, 0.0, 0.5):
+            if hit:
+                break
+            for oy in (-0.5, 0.0, 0.5):
+                lat, lon = quadrant_to_tile_center(config, qx + ox, qy + oy)
+                if any(point_in_polygon(lat, lon, poly) for poly in polygons):
+                    hit = True
+                    break
+        if hit:
+            selected.append((qx, qy))
+    return selected
 
 
 def image_to_png_bytes(img: Image.Image) -> bytes:

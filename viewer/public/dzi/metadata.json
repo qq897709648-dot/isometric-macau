@@ -1,8 +1,8 @@
 {
   "title": "Isometric Macau",
   "stats": {
-    "total": 64,
-    "rendered": 64,
+    "total": 1928,
+    "rendered": 1928,
     "generated": 16
   },
   "retro_params": {
@@ -157,24 +157,24 @@
       ]
     },
     {
-      "id": "peninsula_hybrid",
-      "label": "半岛全览 (8×8)",
-      "shortLabel": "半岛全览",
+      "id": "macau_full",
+      "label": "全澳地图 (全境)",
+      "shortLabel": "全澳地图",
       "icon": "🗺️",
       "pixelated": false,
-      "syncGroup": "peninsula",
+      "syncGroup": "macau_full",
       "bounds": [
-        -4,
-        -5,
-        3,
-        2
+        -16,
+        -13,
+        25,
+        46
       ],
-      "name": "peninsula_hybrid",
-      "dzi": "./dzi/peninsula_hybrid.dzi",
-      "width": 4096,
-      "height": 4096,
-      "max_level": 12,
-      "tile_count": 349,
+      "name": "macau_full",
+      "dzi": "./dzi/macau_full.dzi",
+      "width": 10752,
+      "height": 15360,
+      "max_level": 14,
+      "tile_count": 3388,
       "format": "webp",
       "lossless": false,
       "landmarks": [
@@ -182,81 +182,97 @@
           "id": "grand_lisboa",
           "label": "新葡京",
           "sub": "Grand Lisboa",
-          "x": 0.625,
-          "y": 0.66875,
-          "zoom": 2.4
-        },
-        {
-          "id": "hotel_lisboa",
-          "label": "旧葡京",
-          "sub": "Hotel Lisboa",
-          "x": 0.68125,
-          "y": 0.7875,
-          "zoom": 2.8
-        },
-        {
-          "id": "roundabout",
-          "label": "亚马喇前地",
-          "sub": "Roundabout",
-          "x": 0.56875,
-          "y": 0.88125,
-          "zoom": 2.6
-        },
-        {
-          "id": "nam_van",
-          "label": "南湾湖",
-          "sub": "Nam Van Lake",
-          "x": 0.4775,
-          "y": 0.80625,
-          "zoom": 2.5
-        },
-        {
-          "id": "leal_senado",
-          "label": "市政署",
-          "sub": "Leal Senado",
-          "x": 0.4225,
-          "y": 0.535,
-          "zoom": 3.0
-        },
-        {
-          "id": "wynn",
-          "label": "永利澳门",
-          "sub": "Wynn Macau",
-          "x": 0.725,
-          "y": 0.95625,
-          "zoom": 3.2
+          "x": 0.40476,
+          "y": 0.23333,
+          "zoom": 1.15
         },
         {
           "id": "st_pauls",
           "label": "大三巴牌坊",
           "sub": "Ruins of St. Paul's",
-          "x": 0.6025,
-          "y": 0.26875,
-          "zoom": 4.5
+          "x": 0.4123,
+          "y": 0.16873,
+          "zoom": 1.35
         },
         {
-          "id": "monte_fort",
-          "label": "大炮台",
-          "sub": "Monte Fort",
-          "x": 0.70625,
-          "y": 0.3,
-          "zoom": 4.2
+          "id": "guia",
+          "label": "东望洋灯塔",
+          "sub": "Guia Lighthouse",
+          "x": 0.5407,
+          "y": 0.20208,
+          "zoom": 1.2
         },
         {
-          "id": "st_dominics",
-          "label": "玫瑰堂",
-          "sub": "St. Dominic's",
-          "x": 0.5275,
-          "y": 0.425,
-          "zoom": 4.5
+          "id": "portas_cerco",
+          "label": "关闸",
+          "sub": "Portas do Cerco",
+          "x": 0.65164,
+          "y": 0.04649,
+          "zoom": 1.1
         },
         {
-          "id": "ponte_16",
-          "label": "十六浦内港",
-          "sub": "Ponte 16",
-          "x": 0.2375,
-          "y": 0.18125,
-          "zoom": 4.2
+          "id": "macau_tower",
+          "label": "澳门旅游塔",
+          "sub": "Macau Tower",
+          "x": 0.2447,
+          "y": 0.2974,
+          "zoom": 1.1
+        },
+        {
+          "id": "sai_van_bridge",
+          "label": "西湾大桥",
+          "sub": "Sai Van Bridge",
+          "x": 0.23743,
+          "y": 0.38527,
+          "zoom": 0.8
+        },
+        {
+          "id": "friendship_bridge",
+          "label": "友谊大桥",
+          "sub": "Friendship Bridge",
+          "x": 0.66001,
+          "y": 0.37779,
+          "zoom": 0.8
+        },
+        {
+          "id": "taipa_village",
+          "label": "官也街",
+          "sub": "Taipa Village",
+          "x": 0.38567,
+          "y": 0.57362,
+          "zoom": 1.3
+        },
+        {
+          "id": "cotai_strip",
+          "label": "威尼斯人 / 路氹城",
+          "sub": "Cotai Strip",
+          "x": 0.40883,
+          "y": 0.64375,
+          "zoom": 0.85
+        },
+        {
+          "id": "macau_airport",
+          "label": "澳门国际机场",
+          "sub": "Macau Airport",
+          "x": 0.89803,
+          "y": 0.70402,
+          "zoom": 0.75
+        },
+        {
+          "id": "coloane_village",
+          "label": "路环市区",
+          "sub": "Coloane Village",
+          "x": 0.08998,
+          "y": 0.85758,
+          "zoom": 1.3
+        },
+        {
+          "id": "hac_sa",
+          "label": "黑沙海滩",
+          "sub": "Hac Sa Beach",
+          "x": 0.44688,
+          "y": 0.89215,
+          "zoom": 1.0
         }
       ]
     }
