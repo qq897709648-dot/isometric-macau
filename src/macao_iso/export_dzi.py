@@ -18,7 +18,7 @@ from macao_iso.geo import QUADRANT_SIZE, latlon_to_quadrant, load_config, png_by
 from macao_iso.pixel_postprocess import pixelize_retro
 from macao_iso.stitch_preview import stitch_region
 
-DOWNTOWN_BOUNDS = (-1, -1, 1, 2)  # 3x4 = 12 contiguous completed downtown quadrants (1536x2048)
+DOWNTOWN_BOUNDS = (-1, -3, 2, 2)  # 4x6 = 24 contiguous completed historic + downtown quadrants (2048x3072)
 
 # Landmark coordinates expressed in continuous quadrant space (qx, qy)
 LANDMARKS_CORE: list[dict[str, Any]] = [
@@ -94,12 +94,45 @@ LANDMARKS_CORE: list[dict[str, Any]] = [
         "qy": 2.65,
         "zoom": 3.2,
     },
+    {
+        "id": "st_pauls",
+        "label": "大三巴牌坊",
+        "sub": "Ruins of St. Paul's",
+        "zone": "peninsula",
+        "tier": 1,
+        "category": "heritage",
+        "desc": "圣保禄学院天主之母教堂遗址，澳门最具代表性的世遗地标。",
+        "qx": 0.82,
+        "qy": -2.85,
+        "zoom": 2.8,
+    },
+    {
+        "id": "monte_fort",
+        "label": "大炮台",
+        "sub": "Monte Fort",
+        "zone": "peninsula",
+        "tier": 1,
+        "category": "heritage",
+        "desc": "建于 17 世纪初的古老堡垒，俯瞰大三巴与全城街景。",
+        "qx": 1.65,
+        "qy": -2.60,
+        "zoom": 2.6,
+    },
+    {
+        "id": "st_dominics",
+        "label": "玫瑰堂",
+        "sub": "St. Dominic's Church",
+        "zone": "peninsula",
+        "tier": 1,
+        "category": "heritage",
+        "desc": "巴洛克式鹅黄色立面教堂，议事亭前地北端打卡点。",
+        "qx": 0.22,
+        "qy": -1.60,
+        "zoom": 3.0,
+    },
 ]
 
 LANDMARKS_EXTRA_PENINSULA: list[dict[str, Any]] = [
-    {"id": "st_pauls", "label": "大三巴牌坊", "sub": "Ruins of St. Paul's", "zone": "peninsula", "tier": 1, "category": "heritage", "desc": "圣保禄学院天主之母教堂遗址，澳门最具代表性的世遗地标。", "qx": 0.82, "qy": -2.85, "zoom": 4.5},
-    {"id": "monte_fort", "label": "大炮台", "sub": "Monte Fort", "zone": "peninsula", "tier": 2, "category": "heritage", "desc": "建于 17 世纪初的古老堡垒，俯瞰大三巴与全城街景。", "qx": 1.65, "qy": -2.60, "zoom": 4.2},
-    {"id": "st_dominics", "label": "玫瑰堂", "sub": "St. Dominic's Church", "zone": "peninsula", "tier": 2, "category": "heritage", "desc": "巴洛克式鹅黄色立面教堂，议事亭前地北端打卡点。", "qx": 0.22, "qy": -1.60, "zoom": 4.5},
     {"id": "ponte_16", "label": "十六浦内港", "sub": "Ponte 16", "zone": "peninsula", "tier": 2, "category": "landmark", "desc": "内港历史码头区，隔江望见珠海湾仔海岸。", "qx": -2.10, "qy": -3.55, "zoom": 4.2},
 ]
 
