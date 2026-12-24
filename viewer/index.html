@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Isometric Macau — 澳門等距像素地圖</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="osd-viewer"></div>
+    <div id="scanlines" class="scanlines hidden" aria-hidden="true"></div>
+
+    <!-- Top-left brand & progress badge -->
+    <header class="hud hud-top-left">
+      <div class="brand-pill">
+        <span class="brand-dot"></span>
+        <div class="brand-text">
+          <strong>ISOMETRIC MACAU</strong>
+          <small>澳門等距像素地圖</small>
+        </div>
+      </div>
+      <div id="progress-badge" class="progress-badge">加载中…</div>
+    </header>
+
+    <!-- Top-right layer switcher & toggles -->
+    <div class="hud hud-top-right">
+      <div id="layer-tabs" class="segmented"></div>
+      <div class="icon-group">
+        <button id="btn-scanlines" class="chip" title="切换 CRT 扫描线 (S)">
+          📺 扫描线
+        </button>
+        <button id="btn-minimap" class="chip active" title="切换小地图">
+          🗺️ 小地图
+        </button>
+        <button id="btn-hide-hud" class="chip" title="隐藏界面 / 壁纸模式 (H)">
+          👁️ 隐藏 (H)
+        </button>
+      </div>
+    </div>
+
+    <!-- Restore button shown only when HUD is hidden -->
+    <button id="btn-show-hud" class="restore-hud hidden" title="显示界面 (H)">
+      👁️ 显示界面 (H)
+    </button>
+
+    <!-- Bottom floating dock: landmarks + zoom controls -->
+    <footer class="hud hud-bottom">
+      <div id="landmark-bar" class="landmark-bar"></div>
+      <div class="zoom-bar">
+        <button id="btn-zoom-out" class="z-btn" title="缩小 (−)">−</button>
+        <span id="zoom-readout" class="z-readout">100%</span>
+        <button id="btn-zoom-in" class="z-btn" title="放大 (+)">+</button>
+        <span class="z-sep"></span>
+        <button id="btn-zoom-1x" class="z-btn z-text" title="1:1 原尺寸">100%</button>
+        <button id="btn-zoom-4x" class="z-btn z-text" title="4× 像素特写">4×</button>
+        <button id="btn-fit" class="z-btn z-text" title="适应全图 (0)">适应</button>
+      </div>
+    </footer>
+
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

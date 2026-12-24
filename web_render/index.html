@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Isometric Macau — 3D 正交取景工作台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="layout">
+      <main id="canvas-stage">
+        <div id="canvas-wrapper">
+          <canvas id="render-canvas" width="1024" height="1024"></canvas>
+
+          <div id="api-key-overlay" class="hidden">
+            <div class="overlay-card">
+              <h2>配置 3D Tiles 密钥（支持 Cesium ion 免绑卡）</h2>
+              <p>
+                推荐填入 <strong>Cesium ion 免费社区版 Token</strong>（无需绑卡，每月 1,000 次免费 Google Photorealistic 3D Tiles 会话；需在 Asset Depot 将资产 ID <code>2275207</code> 加入 My Assets）。<br />
+                也兼容 Google Map Tiles API Key，自动识别 <code>eyJ...</code> / <code>AIza...</code>；也可写入根目录 <code>.env</code> 的 <code>VITE_CESIUM_ION_TOKEN</code> 或 <code>VITE_GOOGLE_TILES_API_KEY</code>。
+              </p>
+              <div class="overlay-input-row">
+                <input
+                  id="overlay-api-key-input"
+                  type="password"
+                  placeholder="粘贴 Cesium ion Token (eyJ...) 或 Google API Key (AIza...)"
+                  autocomplete="off"
+                />
+                <button id="overlay-save-key-btn" class="btn btn-primary">保存并加载</button>
+              </div>
+              <p class="overlay-hint">
+                提示：密钥仅保存在你的本地浏览器中，切换地标和角度复用同一 3D 会话，不会重复消耗免费额度。
+              </p>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <aside id="sidebar">
+        <header class="sidebar-header">
+          <h1>Isometric Macau</h1>
+          <span class="subtitle">3D 正交取景工作台 · 1024×1024</span>
+        </header>
+
+        <section class="panel">
+          <div class="status-row">
+            <span class="label">瓦片状态</span>
+            <span id="tile-status-badge" class="badge badge-idle">等待 API Key</span>
+          </div>
+          <div class="status-row">
+            <span class="label">当前模式</span>
+            <span id="camera-mode-badge" class="badge badge-mode">正交 (Isometric)</span>
+          </div>
+          <div class="status-row key-row">
+            <span class="label">3D 密钥</span>
+            <span id="api-key-source" class="meta-text">未配置</span>
+          </div>
+          <div class="inline-key-controls">
+            <input
+              id="sidebar-api-key-input"
+              type="password"
+              placeholder="粘贴 Cesium Token 或 Google Key..."
+              autocomplete="off"
+            />
+            <button id="sidebar-save-key-btn" class="btn btn-small">应用</button>
+            <button id="sidebar-clear-key-btn" class="btn btn-small btn-ghost" title="清除浏览器保存的 Key">清除</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2 class="panel-title">澳门地标预设（复用同一会话）</h2>
+          <div id="preset-grid" class="preset-grid"></div>
+        </section>
+
+        <section class="panel">
+          <h2 class="panel-title">相机参数</h2>
+
+          <div class="control-grid-2">
+            <label class="field">
+              <span>Lat (纬度)</span>
+              <input id="input-lat" type="number" step="0.0001" />
+            </label>
+            <label class="field">
+              <span>Lon (经度)</span>
+              <input id="input-lon" type="number" step="0.0001" />
+            </label>
+          </div>
+
+          <label class="field">
+            <div class="field-header">
+              <span>Azimuth (方位角)</span>
+              <input id="input-azimuth" class="num-inline" type="number" min="-180" max="180" step="1" />
+            </div>
+            <input id="slider-azimuth" type="range" min="-180" max="180" step="1" />
+          </label>
+
+          <label class="field">
+            <div class="field-header">
+              <span>Elevation (俯仰角)</span>
+              <input id="input-elevation" class="num-inline" type="number" min="-65" max="-20" step="1" />
+            </div>
+            <input id="slider-elevation" type="range" min="-65" max="-20" step="1" />
+          </label>
+
+          <label class="field">
+            <div class="field-header">
+              <span>View Height (视野高度 m)</span>
+              <input id="input-view-height" class="num-inline" type="number" min="150" max="600" step="10" />
+            </div>
+            <input id="slider-view-height" type="range" min="150" max="600" step="10" />
+          </label>
+
+          <label class="field">
+            <div class="field-header">
+              <span>Target Height (锚点高度 m)</span>
+              <input id="input-target-height" class="num-inline" type="number" min="-20" max="80" step="1" />
+            </div>
+            <input id="slider-target-height" type="range" min="-20" max="80" step="1" />
+          </label>
+
+          <div class="btn-row">
+            <button id="apply-camera-btn" class="btn btn-primary">应用视角 (Apply)</button>
+            <button id="toggle-ortho-btn" class="btn">切换正交/透视 (O)</button>
+          </div>
+          <p class="hint">
+            鼠标左键拖拽旋转 · 右键平移 · 滚轮缩放 · 按 <code>O</code> 切换正交/透视
+          </p>
+        </section>
+
+        <section class="panel">
+          <h2 class="panel-title">导出与像素化测试</h2>
+          <div class="btn-stack">
+            <button id="export-png-btn" class="btn btn-accent">📸 导出 1024×1024 PNG</button>
+            <button id="copy-prompt-btn" class="btn">📋 复制像素画 Prompt</button>
+            <button id="copy-config-btn" class="btn">📋 复制当前 config JSON</button>
+          </div>
+          <p id="action-feedback" class="feedback" aria-live="polite"></p>
+        </section>
+      </aside>
+    </div>
+
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

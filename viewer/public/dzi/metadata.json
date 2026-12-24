@@ -1,0 +1,264 @@
+{
+  "title": "Isometric Macau",
+  "stats": {
+    "total": 64,
+    "rendered": 64,
+    "generated": 16
+  },
+  "retro_params": {
+    "pixel_size": 2,
+    "colors": 192,
+    "dither": 20.0
+  },
+  "default_layer": "downtown_retro",
+  "layers": [
+    {
+      "id": "downtown_retro",
+      "label": "复古像素 (2px)",
+      "shortLabel": "复古像素",
+      "icon": "🕹️",
+      "pixelated": true,
+      "syncGroup": "downtown",
+      "bounds": [
+        -1,
+        -1,
+        1,
+        2
+      ],
+      "name": "downtown_retro",
+      "dzi": "./dzi/downtown_retro.dzi",
+      "width": 1536,
+      "height": 2048,
+      "max_level": 11,
+      "tile_count": 73,
+      "format": "webp",
+      "lossless": true,
+      "landmarks": [
+        {
+          "id": "grand_lisboa",
+          "label": "新葡京",
+          "sub": "Grand Lisboa",
+          "x": 0.66667,
+          "y": 0.3375,
+          "zoom": 2.4
+        },
+        {
+          "id": "hotel_lisboa",
+          "label": "旧葡京",
+          "sub": "Hotel Lisboa",
+          "x": 0.81667,
+          "y": 0.575,
+          "zoom": 2.8
+        },
+        {
+          "id": "roundabout",
+          "label": "亚马喇前地",
+          "sub": "Roundabout",
+          "x": 0.51667,
+          "y": 0.7625,
+          "zoom": 2.6
+        },
+        {
+          "id": "nam_van",
+          "label": "南湾湖",
+          "sub": "Nam Van Lake",
+          "x": 0.27333,
+          "y": 0.6125,
+          "zoom": 2.5
+        },
+        {
+          "id": "leal_senado",
+          "label": "市政署",
+          "sub": "Leal Senado",
+          "x": 0.12667,
+          "y": 0.07,
+          "zoom": 3.0
+        },
+        {
+          "id": "wynn",
+          "label": "永利澳门",
+          "sub": "Wynn Macau",
+          "x": 0.93333,
+          "y": 0.9125,
+          "zoom": 3.2
+        }
+      ]
+    },
+    {
+      "id": "downtown_hd",
+      "label": "高清插画",
+      "shortLabel": "高清插画",
+      "icon": "✨",
+      "pixelated": false,
+      "syncGroup": "downtown",
+      "bounds": [
+        -1,
+        -1,
+        1,
+        2
+      ],
+      "name": "downtown_hd",
+      "dzi": "./dzi/downtown_hd.dzi",
+      "width": 1536,
+      "height": 2048,
+      "max_level": 11,
+      "tile_count": 73,
+      "format": "webp",
+      "lossless": false,
+      "landmarks": [
+        {
+          "id": "grand_lisboa",
+          "label": "新葡京",
+          "sub": "Grand Lisboa",
+          "x": 0.66667,
+          "y": 0.3375,
+          "zoom": 2.4
+        },
+        {
+          "id": "hotel_lisboa",
+          "label": "旧葡京",
+          "sub": "Hotel Lisboa",
+          "x": 0.81667,
+          "y": 0.575,
+          "zoom": 2.8
+        },
+        {
+          "id": "roundabout",
+          "label": "亚马喇前地",
+          "sub": "Roundabout",
+          "x": 0.51667,
+          "y": 0.7625,
+          "zoom": 2.6
+        },
+        {
+          "id": "nam_van",
+          "label": "南湾湖",
+          "sub": "Nam Van Lake",
+          "x": 0.27333,
+          "y": 0.6125,
+          "zoom": 2.5
+        },
+        {
+          "id": "leal_senado",
+          "label": "市政署",
+          "sub": "Leal Senado",
+          "x": 0.12667,
+          "y": 0.07,
+          "zoom": 3.0
+        },
+        {
+          "id": "wynn",
+          "label": "永利澳门",
+          "sub": "Wynn Macau",
+          "x": 0.93333,
+          "y": 0.9125,
+          "zoom": 3.2
+        }
+      ]
+    },
+    {
+      "id": "peninsula_hybrid",
+      "label": "半岛全览 (8×8)",
+      "shortLabel": "半岛全览",
+      "icon": "🗺️",
+      "pixelated": false,
+      "syncGroup": "peninsula",
+      "bounds": [
+        -4,
+        -5,
+        3,
+        2
+      ],
+      "name": "peninsula_hybrid",
+      "dzi": "./dzi/peninsula_hybrid.dzi",
+      "width": 4096,
+      "height": 4096,
+      "max_level": 12,
+      "tile_count": 349,
+      "format": "webp",
+      "lossless": false,
+      "landmarks": [
+        {
+          "id": "grand_lisboa",
+          "label": "新葡京",
+          "sub": "Grand Lisboa",
+          "x": 0.625,
+          "y": 0.66875,
+          "zoom": 2.4
+        },
+        {
+          "id": "hotel_lisboa",
+          "label": "旧葡京",
+          "sub": "Hotel Lisboa",
+          "x": 0.68125,
+          "y": 0.7875,
+          "zoom": 2.8
+        },
+        {
+          "id": "roundabout",
+          "label": "亚马喇前地",
+          "sub": "Roundabout",
+          "x": 0.56875,
+          "y": 0.88125,
+          "zoom": 2.6
+        },
+        {
+          "id": "nam_van",
+          "label": "南湾湖",
+          "sub": "Nam Van Lake",
+          "x": 0.4775,
+          "y": 0.80625,
+          "zoom": 2.5
+        },
+        {
+          "id": "leal_senado",
+          "label": "市政署",
+          "sub": "Leal Senado",
+          "x": 0.4225,
+          "y": 0.535,
+          "zoom": 3.0
+        },
+        {
+          "id": "wynn",
+          "label": "永利澳门",
+          "sub": "Wynn Macau",
+          "x": 0.725,
+          "y": 0.95625,
+          "zoom": 3.2
+        },
+        {
+          "id": "st_pauls",
+          "label": "大三巴牌坊",
+          "sub": "Ruins of St. Paul's",
+          "x": 0.6025,
+          "y": 0.26875,
+          "zoom": 4.5
+        },
+        {
+          "id": "monte_fort",
+          "label": "大炮台",
+          "sub": "Monte Fort",
+          "x": 0.70625,
+          "y": 0.3,
+          "zoom": 4.2
+        },
+        {
+          "id": "st_dominics",
+          "label": "玫瑰堂",
+          "sub": "St. Dominic's",
+          "x": 0.5275,
+          "y": 0.425,
+          "zoom": 4.5
+        },
+        {
+          "id": "ponte_16",
+          "label": "十六浦内港",
+          "sub": "Ponte 16",
+          "x": 0.2375,
+          "y": 0.18125,
+          "zoom": 4.2
+        }
+      ]
+    }
+  ]
+}

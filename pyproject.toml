@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "macao-iso"
+version = "0.1.0"
+description = "Isometric Macau Peninsula MVP pipeline: single-session 3D batch capture, SQLite quadrant DB, and Omni-Infill Quadrant Studio."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "pillow>=11.0.0",
+  "playwright>=1.50.0",
+  "python-dotenv>=1.0.1",
+  "fastapi>=0.115.0",
+  "uvicorn>=0.32.0",
+  "python-multipart>=0.0.18",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/macao_iso"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

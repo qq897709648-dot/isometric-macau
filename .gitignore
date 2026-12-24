@@ -1,0 +1,14 @@
+node_modules/
+web_render/dist/
+viewer/dist/
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.egg-info/
+.env
+*.db
+captures/
+generations/
+isometric-macau-dist.zip
+.DS_Store
