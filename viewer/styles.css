@@ -601,6 +601,7 @@ body.labels-hidden .map-region-label {
 }
 
 .drawer-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -626,6 +627,7 @@ body.labels-hidden .map-region-label {
 }
 
 .drawer-search-wrap {
+  flex-shrink: 0;
   padding: 10px 12px 8px;
 }
 
@@ -646,6 +648,7 @@ body.labels-hidden .map-region-label {
 }
 
 .drawer-zones {
+  flex-shrink: 0;
   display: flex;
   gap: 5px;
   padding: 0 12px 9px;
@@ -683,6 +686,7 @@ body.labels-hidden .map-region-label {
 
 .drawer-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 8px;
   display: flex;
