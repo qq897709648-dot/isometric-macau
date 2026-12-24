@@ -22,34 +22,127 @@ DOWNTOWN_BOUNDS = (-1, -1, 1, 2)  # 3x4 = 12 contiguous completed downtown quadr
 
 # Landmark coordinates expressed in continuous quadrant space (qx, qy)
 LANDMARKS_CORE: list[dict[str, Any]] = [
-    {"id": "grand_lisboa", "label": "新葡京", "sub": "Grand Lisboa", "qx": 1.0, "qy": 0.35, "zoom": 2.4},
-    {"id": "hotel_lisboa", "label": "旧葡京", "sub": "Hotel Lisboa", "qx": 1.45, "qy": 1.30, "zoom": 2.8},
-    {"id": "roundabout", "label": "亚马喇前地", "sub": "Roundabout", "qx": 0.55, "qy": 2.05, "zoom": 2.6},
-    {"id": "nam_van", "label": "南湾湖", "sub": "Nam Van Lake", "qx": -0.18, "qy": 1.45, "zoom": 2.5},
-    {"id": "leal_senado", "label": "市政署", "sub": "Leal Senado", "qx": -0.62, "qy": -0.72, "zoom": 3.0},
-    {"id": "wynn", "label": "永利澳门", "sub": "Wynn Macau", "qx": 1.80, "qy": 2.65, "zoom": 3.2},
+    {
+        "id": "grand_lisboa",
+        "label": "新葡京",
+        "sub": "Grand Lisboa",
+        "zone": "peninsula",
+        "tier": 1,
+        "category": "landmark",
+        "desc": "高 258 米的莲花造型地标，澳门半岛天际线视觉核心。",
+        "qx": 1.0,
+        "qy": 0.35,
+        "zoom": 2.4,
+    },
+    {
+        "id": "hotel_lisboa",
+        "label": "旧葡京",
+        "sub": "Hotel Lisboa",
+        "zone": "peninsula",
+        "tier": 1,
+        "category": "landmark",
+        "desc": "1970 年落成的经典鸟笼造型酒店，承载老澳门记忆。",
+        "qx": 1.45,
+        "qy": 1.30,
+        "zoom": 2.8,
+    },
+    {
+        "id": "roundabout",
+        "label": "亚马喇前地",
+        "sub": "Praça de Ferreira do Amaral",
+        "zone": "peninsula",
+        "tier": 1,
+        "category": "transport",
+        "desc": "连接新葡京、友谊大马路与跨海大桥的重要环形枢纽。",
+        "qx": 0.55,
+        "qy": 2.05,
+        "zoom": 2.6,
+    },
+    {
+        "id": "nam_van",
+        "label": "南湾湖",
+        "sub": "Nam Van Lake",
+        "zone": "peninsula",
+        "tier": 1,
+        "category": "nature",
+        "desc": "澳门半岛南侧人工湖泊，金融楼群与湖岸步道相映。",
+        "qx": -0.18,
+        "qy": 1.45,
+        "zoom": 2.5,
+    },
+    {
+        "id": "leal_senado",
+        "label": "市政署",
+        "sub": "Leal Senado",
+        "zone": "peninsula",
+        "tier": 1,
+        "category": "heritage",
+        "desc": "新古典葡式市政建筑，紧邻议事亭前地世遗核心区。",
+        "qx": -0.62,
+        "qy": -0.72,
+        "zoom": 3.0,
+    },
+    {
+        "id": "wynn",
+        "label": "永利澳门",
+        "sub": "Wynn Macau",
+        "zone": "peninsula",
+        "tier": 1,
+        "category": "resort",
+        "desc": "坐落南湾湖东侧的综合度假村，以表演湖与黄金树著称。",
+        "qx": 1.80,
+        "qy": 2.65,
+        "zoom": 3.2,
+    },
 ]
 
 LANDMARKS_EXTRA_PENINSULA: list[dict[str, Any]] = [
-    {"id": "st_pauls", "label": "大三巴牌坊", "sub": "Ruins of St. Paul's", "qx": 0.82, "qy": -2.85, "zoom": 4.5},
-    {"id": "monte_fort", "label": "大炮台", "sub": "Monte Fort", "qx": 1.65, "qy": -2.60, "zoom": 4.2},
-    {"id": "st_dominics", "label": "玫瑰堂", "sub": "St. Dominic's", "qx": 0.22, "qy": -1.60, "zoom": 4.5},
-    {"id": "ponte_16", "label": "十六浦内港", "sub": "Ponte 16", "qx": -2.10, "qy": -3.55, "zoom": 4.2},
+    {"id": "st_pauls", "label": "大三巴牌坊", "sub": "Ruins of St. Paul's", "zone": "peninsula", "tier": 1, "category": "heritage", "desc": "圣保禄学院天主之母教堂遗址，澳门最具代表性的世遗地标。", "qx": 0.82, "qy": -2.85, "zoom": 4.5},
+    {"id": "monte_fort", "label": "大炮台", "sub": "Monte Fort", "zone": "peninsula", "tier": 2, "category": "heritage", "desc": "建于 17 世纪初的古老堡垒，俯瞰大三巴与全城街景。", "qx": 1.65, "qy": -2.60, "zoom": 4.2},
+    {"id": "st_dominics", "label": "玫瑰堂", "sub": "St. Dominic's Church", "zone": "peninsula", "tier": 2, "category": "heritage", "desc": "巴洛克式鹅黄色立面教堂，议事亭前地北端打卡点。", "qx": 0.22, "qy": -1.60, "zoom": 4.5},
+    {"id": "ponte_16", "label": "十六浦内港", "sub": "Ponte 16", "zone": "peninsula", "tier": 2, "category": "landmark", "desc": "内港历史码头区，隔江望见珠海湾仔海岸。", "qx": -2.10, "qy": -3.55, "zoom": 4.2},
 ]
 
+# 28 curated full-Macau landmarks across 4 zones, 3 zoom tiers, and 6 categories
 LANDMARKS_MACAU_FULL_LL: list[dict[str, Any]] = [
-    {"id": "grand_lisboa", "label": "新葡京", "sub": "Grand Lisboa", "lat": 22.1906, "lon": 113.5432, "zoom": 1.15},
-    {"id": "st_pauls", "label": "大三巴牌坊", "sub": "Ruins of St. Paul's", "lat": 22.1977, "lon": 113.5409, "zoom": 1.35},
-    {"id": "guia", "label": "东望洋灯塔", "sub": "Guia Lighthouse", "lat": 22.1966, "lon": 113.5497, "zoom": 1.2},
-    {"id": "portas_cerco", "label": "关闸", "sub": "Portas do Cerco", "lat": 22.2155, "lon": 113.5495, "zoom": 1.1},
-    {"id": "macau_tower", "label": "澳门旅游塔", "sub": "Macau Tower", "lat": 22.1806, "lon": 113.5367, "zoom": 1.1},
-    {"id": "sai_van_bridge", "label": "西湾大桥", "sub": "Sai Van Bridge", "lat": 22.1710, "lon": 113.5400, "zoom": 0.8},
-    {"id": "friendship_bridge", "label": "友谊大桥", "sub": "Friendship Bridge", "lat": 22.1800, "lon": 113.5640, "zoom": 0.8},
-    {"id": "taipa_village", "label": "官也街", "sub": "Taipa Village", "lat": 22.1536, "lon": 113.5565, "zoom": 1.3},
-    {"id": "cotai_strip", "label": "威尼斯人 / 路氹城", "sub": "Cotai Strip", "lat": 22.1465, "lon": 113.5608, "zoom": 0.85},
-    {"id": "macau_airport", "label": "澳门国际机场", "sub": "Macau Airport", "lat": 22.1495, "lon": 113.5915, "zoom": 0.75},
-    {"id": "coloane_village", "label": "路环市区", "sub": "Coloane Village", "lat": 22.1173, "lon": 113.5515, "zoom": 1.3},
-    {"id": "hac_sa", "label": "黑沙海滩", "sub": "Hac Sa Beach", "lat": 22.1205, "lon": 113.5735, "zoom": 1.0},
+    # Tier 1 (8): Always visible in full-map overview
+    {"id": "grand_lisboa", "label": "新葡京", "sub": "Grand Lisboa", "zone": "peninsula", "tier": 1, "category": "landmark", "desc": "高 258 米的莲花造型地标，澳门半岛天际线视觉核心。", "lat": 22.1906, "lon": 113.5432, "zoom": 1.2},
+    {"id": "st_pauls", "label": "大三巴牌坊", "sub": "Ruins of St. Paul's", "zone": "peninsula", "tier": 1, "category": "heritage", "desc": "圣保禄学院天主之母教堂正壁遗址，澳门历史城区标志。", "lat": 22.1977, "lon": 113.5409, "zoom": 1.4},
+    {"id": "macau_tower", "label": "澳门旅游塔", "sub": "Macau Tower", "zone": "peninsula", "tier": 1, "category": "landmark", "desc": "高 338 米的观光塔，俯瞰珠江口、西湾大桥与氹仔海岸。", "lat": 22.1797, "lon": 113.5367, "zoom": 1.2},
+    {"id": "portas_cerco", "label": "关闸", "sub": "Portas do Cerco", "zone": "peninsula", "tier": 1, "category": "transport", "desc": "澳门最北端连接珠海拱北的陆路口岸与凯旋门广场。", "lat": 22.2155, "lon": 113.5495, "zoom": 1.1},
+    {"id": "venetian", "label": "威尼斯人", "sub": "The Venetian Macao", "zone": "taipa_cotai", "tier": 1, "category": "resort", "desc": "路氹城旗舰综合度假村，以大运河室内天幕与贡多拉闻名。", "lat": 22.1470, "lon": 113.5612, "zoom": 1.0},
+    {"id": "macau_airport", "label": "澳门国际机场", "sub": "Macau Int'l Airport", "zone": "taipa_cotai", "tier": 1, "category": "transport", "desc": "建于填海人工岛上的海上跑道机场，位于氹仔东侧。", "lat": 22.1495, "lon": 113.5915, "zoom": 0.75},
+    {"id": "coloane_village", "label": "路环市区", "sub": "Coloane Village", "zone": "coloane", "tier": 1, "category": "heritage", "desc": "保留宁静渔村风貌的南端小镇，以彩色小屋与蛋挞闻名。", "lat": 22.1173, "lon": 113.5515, "zoom": 1.3},
+    {"id": "hac_sa", "label": "黑沙海滩", "sub": "Hac Sa Beach", "zone": "coloane", "tier": 1, "category": "nature", "desc": "路环东南海岸天然半月形海湾，澳门最大的公共泳滩。", "lat": 22.1205, "lon": 113.5735, "zoom": 1.0},
+    # Tier 2 (12): Visible at medium zoom (imageZoom >= 0.22)
+    {"id": "guia", "label": "东望洋灯塔", "sub": "Guia Lighthouse", "zone": "peninsula", "tier": 2, "category": "heritage", "desc": "中国沿海第一座现代化灯塔，坐落澳门半岛最高点松山。", "lat": 22.1966, "lon": 113.5497, "zoom": 1.3},
+    {"id": "senado", "label": "议事亭前地", "sub": "Senado Square", "zone": "peninsula", "tier": 2, "category": "heritage", "desc": "碎石波浪地砖与葡式粉彩骑楼环绕的历史广场。", "lat": 22.1936, "lon": 113.5398, "zoom": 1.5},
+    {"id": "a_ma", "label": "妈阁庙", "sub": "A-Ma Temple", "zone": "peninsula", "tier": 2, "category": "heritage", "desc": "逾五百年历史的沿海庙宇，葡文地名 Macau 起源之地。", "lat": 22.1862, "lon": 113.5311, "zoom": 1.4},
+    {"id": "hzmb", "label": "港珠澳大桥口岸", "sub": "HZMB Macau Port", "zone": "peninsula", "tier": 2, "category": "transport", "desc": "新城 A 区东侧人工岛口岸，直通香港与珠海。", "lat": 22.2038, "lon": 113.5750, "zoom": 0.85},
+    {"id": "sai_van_bridge", "label": "西湾大桥", "sub": "Sai Van Bridge", "zone": "bridges", "tier": 2, "category": "bridge", "desc": "连接妈阁与氹仔海洋花园的双塔斜拉桥，含台风下层通道。", "lat": 22.1715, "lon": 113.5382, "zoom": 0.75},
+    {"id": "old_bridge", "label": "嘉乐庇总督大桥", "sub": "Gov. Nobre de Carvalho Bridge", "zone": "bridges", "tier": 2, "category": "bridge", "desc": "1974 年通车的澳门首座澳氹跨海大桥，线条优雅修长。", "lat": 22.1755, "lon": 113.5472, "zoom": 0.75},
+    {"id": "friendship_bridge", "label": "友谊大桥", "sub": "Friendship Bridge", "zone": "bridges", "tier": 2, "category": "bridge", "desc": "连接外港与北安码头的双拱形钢索跨海大桥，全长 4.7 公里。", "lat": 22.1800, "lon": 113.5640, "zoom": 0.75},
+    {"id": "macau_bridge", "label": "澳门大桥", "sub": "Macau Bridge", "zone": "bridges", "tier": 2, "category": "bridge", "desc": "澳门第四座跨海大桥，双向八车道衔接新城 A 区与 E 区。", "lat": 22.1835, "lon": 113.5762, "zoom": 0.75},
+    {"id": "taipa_village", "label": "官也街", "sub": "Rua do Cunha · Taipa", "zone": "taipa_cotai", "tier": 2, "category": "heritage", "desc": "氹仔旧城区手信与地道美食街，葡式墙绘与老店林立。", "lat": 22.1536, "lon": 113.5565, "zoom": 1.4},
+    {"id": "galaxy", "label": "澳门银河", "sub": "Galaxy Macau", "zone": "taipa_cotai", "tier": 2, "category": "resort", "desc": "金色穹顶建筑群与空中冲浪池，路氹城西侧大型综合体。", "lat": 22.1495, "lon": 113.5535, "zoom": 1.0},
+    {"id": "parisian", "label": "巴黎人 / 伦敦人", "sub": "The Parisian & Londoner", "zone": "taipa_cotai", "tier": 2, "category": "resort", "desc": "路氹金光大道中段的 1:2 埃菲尔铁塔与英伦地标群。", "lat": 22.1438, "lon": 113.5625, "zoom": 1.1},
+    {"id": "seac_pai_van", "label": "石排湾郊野公园", "sub": "Seac Pai Van · Giant Pandas", "zone": "coloane", "tier": 2, "category": "nature", "desc": "路环西北麓绿肺公园，设有澳门大熊猫馆与自然步道。", "lat": 22.1260, "lon": 113.5592, "zoom": 1.2},
+    # Tier 3 (8): Visible when zoomed in closely (imageZoom >= 0.45)
+    {"id": "monte_fort", "label": "大炮台", "sub": "Monte Fort", "zone": "peninsula", "tier": 3, "category": "heritage", "desc": "紧邻大三巴的 17 世纪军事炮台遗址与澳门博物馆所在地。", "lat": 22.1972, "lon": 113.5427, "zoom": 1.5},
+    {"id": "ponte_16", "label": "十六浦 / 内港", "sub": "Ponte 16 · Inner Harbour", "zone": "peninsula", "tier": 3, "category": "landmark", "desc": "内港码头沿岸欧陆风格综合建筑，见证老港区繁华变迁。", "lat": 22.1978, "lon": 113.5364, "zoom": 1.4},
+    {"id": "fishermans_wharf", "label": "渔人码头 / 科学馆", "sub": "Fisherman's Wharf & Science Center", "zone": "peninsula", "tier": 3, "category": "landmark", "desc": "新口岸海滨贝聿铭银锥科学馆与古罗马竞技场主题街区。", "lat": 22.1880, "lon": 113.5570, "zoom": 1.1},
+    {"id": "taipa_houses", "label": "龙环葡韵", "sub": "Taipa Houses-Museum", "zone": "taipa_cotai", "tier": 3, "category": "heritage", "desc": "五幢薄荷绿葡式海边住宅博物馆，紧邻湿地生态池。", "lat": 22.1538, "lon": 113.5595, "zoom": 1.5},
+    {"id": "wynn_palace", "label": "永利皇宫", "sub": "Wynn Palace", "zone": "taipa_cotai", "tier": 3, "category": "resort", "desc": "环湖缆车与大型音乐喷泉表演湖，位于路氹城东侧。", "lat": 22.1458, "lon": 113.5703, "zoom": 1.2},
+    {"id": "studio_city", "label": "新濠影汇", "sub": "Studio City", "zone": "taipa_cotai", "tier": 3, "category": "resort", "desc": "中央嵌有全球首座 8 字形摩天轮的好莱坞主题度假村。", "lat": 22.1404, "lon": 113.5610, "zoom": 1.2},
+    {"id": "cheoc_van", "label": "竹湾海滩", "sub": "Cheoc Van Beach", "zone": "coloane", "tier": 3, "category": "nature", "desc": "路环南端翠山环抱的宁静小海湾，水清沙幼氛围惬意。", "lat": 22.1112, "lon": 113.5608, "zoom": 1.3},
+    {"id": "ka_ho", "label": "九澳圣母村", "sub": "Ka Ho Village", "zone": "coloane", "tier": 3, "category": "heritage", "desc": "路环东端历史村落，保留七苦圣母小堂与灯塔海岸景观。", "lat": 22.1310, "lon": 113.5875, "zoom": 1.2},
+]
+
+REGIONS_MACAU_LL: list[dict[str, Any]] = [
+    {"id": "reg_peninsula", "label": "澳門半島", "sub": "Macau Peninsula", "lat": 22.1960, "lon": 113.5450},
+    {"id": "reg_taipa", "label": "氹仔", "sub": "Taipa", "lat": 22.1590, "lon": 113.5565},
+    {"id": "reg_cotai", "label": "路氹城", "sub": "Cotai", "lat": 22.1450, "lon": 113.5610},
+    {"id": "reg_coloane", "label": "路環", "sub": "Coloane", "lat": 22.1210, "lon": 113.5645},
 ]
 
 
@@ -62,9 +155,29 @@ def _build_full_macau_landmarks(config: dict[str, Any]) -> list[dict[str, Any]]:
                 "id": lm["id"],
                 "label": lm["label"],
                 "sub": lm["sub"],
+                "zone": lm["zone"],
+                "tier": lm["tier"],
+                "category": lm["category"],
+                "desc": lm["desc"],
                 "qx": qx,
                 "qy": qy,
                 "zoom": lm["zoom"],
+            }
+        )
+    return out
+
+
+def _build_macau_regions(config: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for reg in REGIONS_MACAU_LL:
+        qx, qy = latlon_to_quadrant(config, reg["lat"], reg["lon"])
+        out.append(
+            {
+                "id": reg["id"],
+                "label": reg["label"],
+                "sub": reg["sub"],
+                "qx": qx,
+                "qy": qy,
             }
         )
     return out
@@ -81,14 +194,39 @@ def _normalize_landmarks(
         nx = (lm["qx"] - x_min) / w_q
         ny = (lm["qy"] - y_min) / h_q
         if 0.0 <= nx <= 1.0 and 0.0 <= ny <= 1.0:
+            entry: dict[str, Any] = {
+                "id": lm["id"],
+                "label": lm["label"],
+                "sub": lm["sub"],
+                "x": round(nx, 5),
+                "y": round(ny, 5),
+                "zoom": lm["zoom"],
+            }
+            for key in ("zone", "tier", "category", "desc"):
+                if key in lm:
+                    entry[key] = lm[key]
+            out.append(entry)
+    return out
+
+
+def _normalize_regions(
+    regions: list[dict[str, Any]], bounds: tuple[int, int, int, int]
+) -> list[dict[str, Any]]:
+    x_min, y_min, x_max, y_max = bounds
+    w_q = x_max - x_min + 1
+    h_q = y_max - y_min + 1
+    out: list[dict[str, Any]] = []
+    for reg in regions:
+        nx = (reg["qx"] - x_min) / w_q
+        ny = (reg["qy"] - y_min) / h_q
+        if 0.0 <= nx <= 1.0 and 0.0 <= ny <= 1.0:
             out.append(
                 {
-                    "id": lm["id"],
-                    "label": lm["label"],
-                    "sub": lm["sub"],
+                    "id": reg["id"],
+                    "label": reg["label"],
+                    "sub": reg["sub"],
                     "x": round(nx, 5),
                     "y": round(ny, 5),
-                    "zoom": lm["zoom"],
                 }
             )
     return out
@@ -570,8 +708,10 @@ def export_macao_viewer_assets(
 
     if is_full_macau and config is not None:
         pen_landmarks = _build_full_macau_landmarks(config)
+        pen_regions = _normalize_regions(_build_macau_regions(config), full_bounds)
     else:
         pen_landmarks = LANDMARKS_CORE + LANDMARKS_EXTRA_PENINSULA
+        pen_regions = []
 
     metadata: dict[str, Any] = {
         "title": "Isometric Macau",
@@ -593,6 +733,7 @@ def export_macao_viewer_assets(
                 "bounds": list(DOWNTOWN_BOUNDS),
                 **retro_info,
                 "landmarks": _normalize_landmarks(LANDMARKS_CORE, DOWNTOWN_BOUNDS),
+                "regions": [],
             },
             {
                 "id": "downtown_hd",
@@ -604,6 +745,7 @@ def export_macao_viewer_assets(
                 "bounds": list(DOWNTOWN_BOUNDS),
                 **hd_info,
                 "landmarks": _normalize_landmarks(LANDMARKS_CORE, DOWNTOWN_BOUNDS),
+                "regions": [],
             },
             {
                 "id": layer_id,
@@ -615,6 +757,7 @@ def export_macao_viewer_assets(
                 "bounds": list(full_bounds),
                 **pen_info,
                 "landmarks": _normalize_landmarks(pen_landmarks, full_bounds),
+                "regions": pen_regions,
             },
         ],
     }
@@ -624,6 +767,52 @@ def export_macao_viewer_assets(
         json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     print(f"✅ 已生成 metadata.json: {meta_path}")
+    return metadata
+
+
+def refresh_metadata_only(gen_dir: Path, out_dir: Path) -> dict[str, Any]:
+    """Update stats, landmarks, and regions in metadata.json without re-encoding tiles."""
+    meta_path = out_dir / "metadata.json"
+    if not meta_path.exists():
+        raise FileNotFoundError(f"metadata.json not found: {meta_path}")
+
+    metadata: dict[str, Any] = json.loads(meta_path.read_text(encoding="utf-8"))
+    config = None
+    db_path = gen_dir / "quadrants.db"
+    if db_path.exists():
+        conn = open_db(gen_dir)
+        try:
+            metadata["stats"] = get_stats(conn)
+            config = get_stored_config(conn)
+        finally:
+            conn.close()
+
+    if config is None:
+        cfg_path = Path("macao_config.json")
+        if cfg_path.exists():
+            config = load_config(cfg_path)
+
+    for layer in metadata.get("layers", []):
+        bounds = tuple(layer["bounds"])
+        lid = layer["id"]
+        if lid in ("downtown_retro", "downtown_hd"):
+            layer["landmarks"] = _normalize_landmarks(LANDMARKS_CORE, bounds)
+            layer["regions"] = []
+        elif lid == "macau_full" and config is not None:
+            layer["landmarks"] = _normalize_landmarks(
+                _build_full_macau_landmarks(config), bounds
+            )
+            layer["regions"] = _normalize_regions(_build_macau_regions(config), bounds)
+        else:
+            layer["landmarks"] = _normalize_landmarks(
+                LANDMARKS_CORE + LANDMARKS_EXTRA_PENINSULA, bounds
+            )
+            layer["regions"] = []
+
+    meta_path.write_text(
+        json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    print(f"✅ 已刷新 metadata.json（未重切瓦片）: {meta_path}")
     return metadata
 
 
@@ -642,7 +831,16 @@ def main() -> None:
         default=None,
         help="全览层缩放比例（默认：>12 象限时 0.5，否则 1.0）",
     )
+    parser.add_argument(
+        "--metadata-only",
+        action="store_true",
+        help="仅更新 metadata.json 的地标、片区标签与统计数据，不重新导出 WebP 瓦片",
+    )
     args = parser.parse_args()
+
+    if args.metadata_only:
+        refresh_metadata_only(gen_dir=args.gen_dir, out_dir=args.out_dir)
+        return
 
     export_macao_viewer_assets(
         gen_dir=args.gen_dir,

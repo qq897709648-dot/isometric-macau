@@ -9,7 +9,13 @@ from pathlib import Path
 from PIL import Image
 
 from macao_iso.db import init_db, upsert_quadrant_render
-from macao_iso.export_dzi import export_db_to_dzi, export_image_to_dzi
+from macao_iso.export_dzi import (
+    LANDMARKS_CORE,
+    LANDMARKS_MACAU_FULL_LL,
+    REGIONS_MACAU_LL,
+    export_db_to_dzi,
+    export_image_to_dzi,
+)
 from macao_iso.geo import image_to_png_bytes
 
 
@@ -123,3 +129,21 @@ def test_export_db_to_dzi_matches_streaming_overlap(tmp_path: Path):
     # Verify level 0 single 1x1 tile exists
     with Image.open(out_dir / "streamed_files" / "0" / "0_0.webp") as im0:
         assert im0.size == (1, 1)
+
+
+def test_landmark_catalog_schema():
+    valid_zones = {"peninsula", "bridges", "taipa_cotai", "coloane"}
+    valid_cats = {"heritage", "landmark", "resort", "bridge", "transport", "nature"}
+    assert len(LANDMARKS_MACAU_FULL_LL) >= 25
+    assert len(REGIONS_MACAU_LL) == 4
+    seen_ids = set()
+    for lm in LANDMARKS_MACAU_FULL_LL + LANDMARKS_CORE:
+        for key in ("id", "label", "sub", "zone", "tier", "category", "desc", "zoom"):
+            assert key in lm and lm[key] not in (None, "")
+        assert lm["zone"] in valid_zones
+        assert lm["category"] in valid_cats
+        assert lm["tier"] in (1, 2, 3)
+        assert lm["zoom"] > 0
+    for lm in LANDMARKS_MACAU_FULL_LL:
+        assert lm["id"] not in seen_ids
+        seen_ids.add(lm["id"])

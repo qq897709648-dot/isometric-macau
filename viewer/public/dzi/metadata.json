@@ -40,7 +40,11 @@
           "sub": "Grand Lisboa",
           "x": 0.66667,
           "y": 0.3375,
-          "zoom": 2.4
+          "zoom": 2.4,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "landmark",
+          "desc": "高 258 米的莲花造型地标，澳门半岛天际线视觉核心。"
         },
         {
           "id": "hotel_lisboa",
@@ -48,15 +52,23 @@
           "sub": "Hotel Lisboa",
           "x": 0.81667,
           "y": 0.575,
-          "zoom": 2.8
+          "zoom": 2.8,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "landmark",
+          "desc": "1970 年落成的经典鸟笼造型酒店，承载老澳门记忆。"
         },
         {
           "id": "roundabout",
           "label": "亚马喇前地",
-          "sub": "Roundabout",
+          "sub": "Praça de Ferreira do Amaral",
           "x": 0.51667,
           "y": 0.7625,
-          "zoom": 2.6
+          "zoom": 2.6,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "transport",
+          "desc": "连接新葡京、友谊大马路与跨海大桥的重要环形枢纽。"
         },
         {
           "id": "nam_van",
@@ -64,7 +76,11 @@
           "sub": "Nam Van Lake",
           "x": 0.27333,
           "y": 0.6125,
-          "zoom": 2.5
+          "zoom": 2.5,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "nature",
+          "desc": "澳门半岛南侧人工湖泊，金融楼群与湖岸步道相映。"
         },
         {
           "id": "leal_senado",
@@ -72,7 +88,11 @@
           "sub": "Leal Senado",
           "x": 0.12667,
           "y": 0.07,
-          "zoom": 3.0
+          "zoom": 3.0,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "heritage",
+          "desc": "新古典葡式市政建筑，紧邻议事亭前地世遗核心区。"
         },
         {
           "id": "wynn",
@@ -80,9 +100,14 @@
           "sub": "Wynn Macau",
           "x": 0.93333,
           "y": 0.9125,
-          "zoom": 3.2
+          "zoom": 3.2,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "resort",
+          "desc": "坐落南湾湖东侧的综合度假村，以表演湖与黄金树著称。"
         }
-      ]
+      ],
+      "regions": []
     },
     {
       "id": "downtown_hd",
@@ -112,7 +137,11 @@
           "sub": "Grand Lisboa",
           "x": 0.66667,
           "y": 0.3375,
-          "zoom": 2.4
+          "zoom": 2.4,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "landmark",
+          "desc": "高 258 米的莲花造型地标，澳门半岛天际线视觉核心。"
         },
         {
           "id": "hotel_lisboa",
@@ -120,15 +149,23 @@
           "sub": "Hotel Lisboa",
           "x": 0.81667,
           "y": 0.575,
-          "zoom": 2.8
+          "zoom": 2.8,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "landmark",
+          "desc": "1970 年落成的经典鸟笼造型酒店，承载老澳门记忆。"
         },
         {
           "id": "roundabout",
           "label": "亚马喇前地",
-          "sub": "Roundabout",
+          "sub": "Praça de Ferreira do Amaral",
           "x": 0.51667,
           "y": 0.7625,
-          "zoom": 2.6
+          "zoom": 2.6,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "transport",
+          "desc": "连接新葡京、友谊大马路与跨海大桥的重要环形枢纽。"
         },
         {
           "id": "nam_van",
@@ -136,7 +173,11 @@
           "sub": "Nam Van Lake",
           "x": 0.27333,
           "y": 0.6125,
-          "zoom": 2.5
+          "zoom": 2.5,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "nature",
+          "desc": "澳门半岛南侧人工湖泊，金融楼群与湖岸步道相映。"
         },
         {
           "id": "leal_senado",
@@ -144,7 +185,11 @@
           "sub": "Leal Senado",
           "x": 0.12667,
           "y": 0.07,
-          "zoom": 3.0
+          "zoom": 3.0,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "heritage",
+          "desc": "新古典葡式市政建筑，紧邻议事亭前地世遗核心区。"
         },
         {
           "id": "wynn",
@@ -152,9 +197,14 @@
           "sub": "Wynn Macau",
           "x": 0.93333,
           "y": 0.9125,
-          "zoom": 3.2
+          "zoom": 3.2,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "resort",
+          "desc": "坐落南湾湖东侧的综合度假村，以表演湖与黄金树著称。"
         }
-      ]
+      ],
+      "regions": []
     },
     {
       "id": "macau_full",
@@ -184,7 +234,11 @@
           "sub": "Grand Lisboa",
           "x": 0.40476,
           "y": 0.23333,
-          "zoom": 1.15
+          "zoom": 1.2,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "landmark",
+          "desc": "高 258 米的莲花造型地标，澳门半岛天际线视觉核心。"
         },
         {
           "id": "st_pauls",
@@ -192,15 +246,23 @@
           "sub": "Ruins of St. Paul's",
           "x": 0.4123,
           "y": 0.16873,
-          "zoom": 1.35
+          "zoom": 1.4,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "heritage",
+          "desc": "圣保禄学院天主之母教堂正壁遗址，澳门历史城区标志。"
         },
         {
-          "id": "guia",
-          "label": "东望洋灯塔",
-          "sub": "Guia Lighthouse",
-          "x": 0.5407,
-          "y": 0.20208,
-          "zoom": 1.2
+          "id": "macau_tower",
+          "label": "澳门旅游塔",
+          "sub": "Macau Tower",
+          "x": 0.23927,
+          "y": 0.30478,
+          "zoom": 1.2,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "landmark",
+          "desc": "高 338 米的观光塔，俯瞰珠江口、西湾大桥与氹仔海岸。"
         },
         {
           "id": "portas_cerco",
@@ -208,55 +270,35 @@
           "sub": "Portas do Cerco",
           "x": 0.65164,
           "y": 0.04649,
-          "zoom": 1.1
+          "zoom": 1.1,
+          "zone": "peninsula",
+          "tier": 1,
+          "category": "transport",
+          "desc": "澳门最北端连接珠海拱北的陆路口岸与凯旋门广场。"
         },
         {
-          "id": "macau_tower",
-          "label": "澳门旅游塔",
-          "sub": "Macau Tower",
-          "x": 0.2447,
-          "y": 0.2974,
-          "zoom": 1.1
-        },
-        {
-          "id": "sai_van_bridge",
-          "label": "西湾大桥",
-          "sub": "Sai Van Bridge",
-          "x": 0.23743,
-          "y": 0.38527,
-          "zoom": 0.8
-        },
-        {
-          "id": "friendship_bridge",
-          "label": "友谊大桥",
-          "sub": "Friendship Bridge",
-          "x": 0.66001,
-          "y": 0.37779,
-          "zoom": 0.8
-        },
-        {
-          "id": "taipa_village",
-          "label": "官也街",
-          "sub": "Taipa Village",
-          "x": 0.38567,
-          "y": 0.57362,
-          "zoom": 1.3
-        },
-        {
-          "id": "cotai_strip",
-          "label": "威尼斯人 / 路氹城",
-          "sub": "Cotai Strip",
-          "x": 0.40883,
-          "y": 0.64375,
-          "zoom": 0.85
+          "id": "venetian",
+          "label": "威尼斯人",
+          "sub": "The Venetian Macao",
+          "x": 0.41798,
+          "y": 0.64076,
+          "zoom": 1.0,
+          "zone": "taipa_cotai",
+          "tier": 1,
+          "category": "resort",
+          "desc": "路氹城旗舰综合度假村，以大运河室内天幕与贡多拉闻名。"
         },
         {
           "id": "macau_airport",
           "label": "澳门国际机场",
-          "sub": "Macau Airport",
+          "sub": "Macau Int'l Airport",
           "x": 0.89803,
           "y": 0.70402,
-          "zoom": 0.75
+          "zoom": 0.75,
+          "zone": "taipa_cotai",
+          "tier": 1,
+          "category": "transport",
+          "desc": "建于填海人工岛上的海上跑道机场，位于氹仔东侧。"
         },
         {
           "id": "coloane_village",
@@ -264,7 +306,11 @@
           "sub": "Coloane Village",
           "x": 0.08998,
           "y": 0.85758,
-          "zoom": 1.3
+          "zoom": 1.3,
+          "zone": "coloane",
+          "tier": 1,
+          "category": "heritage",
+          "desc": "保留宁静渔村风貌的南端小镇，以彩色小屋与蛋挞闻名。"
         },
         {
           "id": "hac_sa",
@@ -272,7 +318,281 @@
           "sub": "Hac Sa Beach",
           "x": 0.44688,
           "y": 0.89215,
-          "zoom": 1.0
+          "zoom": 1.0,
+          "zone": "coloane",
+          "tier": 1,
+          "category": "nature",
+          "desc": "路环东南海岸天然半月形海湾，澳门最大的公共泳滩。"
+        },
+        {
+          "id": "guia",
+          "label": "东望洋灯塔",
+          "sub": "Guia Lighthouse",
+          "x": 0.5407,
+          "y": 0.20208,
+          "zoom": 1.3,
+          "zone": "peninsula",
+          "tier": 2,
+          "category": "heritage",
+          "desc": "中国沿海第一座现代化灯塔，坐落澳门半岛最高点松山。"
+        },
+        {
+          "id": "senado",
+          "label": "议事亭前地",
+          "sub": "Senado Square",
+          "x": 0.37068,
+          "y": 0.19932,
+          "zoom": 1.5,
+          "zone": "peninsula",
+          "tier": 2,
+          "category": "heritage",
+          "desc": "碎石波浪地砖与葡式粉彩骑楼环绕的历史广场。"
+        },
+        {
+          "id": "a_ma",
+          "label": "妈阁庙",
+          "sub": "A-Ma Temple",
+          "x": 0.19254,
+          "y": 0.23598,
+          "zoom": 1.4,
+          "zone": "peninsula",
+          "tier": 2,
+          "category": "heritage",
+          "desc": "逾五百年历史的沿海庙宇，葡文地名 Macau 起源之地。"
+        },
+        {
+          "id": "hzmb",
+          "label": "港珠澳大桥口岸",
+          "sub": "HZMB Macau Port",
+          "x": 0.97237,
+          "y": 0.21296,
+          "zoom": 0.85,
+          "zone": "peninsula",
+          "tier": 2,
+          "category": "transport",
+          "desc": "新城 A 区东侧人工岛口岸，直通香港与珠海。"
+        },
+        {
+          "id": "sai_van_bridge",
+          "label": "西湾大桥",
+          "sub": "Sai Van Bridge",
+          "x": 0.21282,
+          "y": 0.37619,
+          "zoom": 0.75,
+          "zone": "bridges",
+          "tier": 2,
+          "category": "bridge",
+          "desc": "连接妈阁与氹仔海洋花园的双塔斜拉桥，含台风下层通道。"
+        },
+        {
+          "id": "old_bridge",
+          "label": "嘉乐庇总督大桥",
+          "sub": "Gov. Nobre de Carvalho Bridge",
+          "x": 0.37506,
+          "y": 0.36826,
+          "zoom": 0.75,
+          "zone": "bridges",
+          "tier": 2,
+          "category": "bridge",
+          "desc": "1974 年通车的澳门首座澳氹跨海大桥，线条优雅修长。"
+        },
+        {
+          "id": "friendship_bridge",
+          "label": "友谊大桥",
+          "sub": "Friendship Bridge",
+          "x": 0.66001,
+          "y": 0.37779,
+          "zoom": 0.75,
+          "zone": "bridges",
+          "tier": 2,
+          "category": "bridge",
+          "desc": "连接外港与北安码头的双拱形钢索跨海大桥，全长 4.7 公里。"
+        },
+        {
+          "id": "macau_bridge",
+          "label": "澳门大桥",
+          "sub": "Macau Bridge",
+          "x": 0.86834,
+          "y": 0.38281,
+          "zoom": 0.75,
+          "zone": "bridges",
+          "tier": 2,
+          "category": "bridge",
+          "desc": "澳门第四座跨海大桥，双向八车道衔接新城 A 区与 E 区。"
+        },
+        {
+          "id": "taipa_village",
+          "label": "官也街",
+          "sub": "Rua do Cunha · Taipa",
+          "x": 0.38567,
+          "y": 0.57362,
+          "zoom": 1.4,
+          "zone": "taipa_cotai",
+          "tier": 2,
+          "category": "heritage",
+          "desc": "氹仔旧城区手信与地道美食街，葡式墙绘与老店林立。"
+        },
+        {
+          "id": "galaxy",
+          "label": "澳门银河",
+          "sub": "Galaxy Macau",
+          "x": 0.3149,
+          "y": 0.59896,
+          "zoom": 1.0,
+          "zone": "taipa_cotai",
+          "tier": 2,
+          "category": "resort",
+          "desc": "金色穹顶建筑群与空中冲浪池，路氹城西侧大型综合体。"
+        },
+        {
+          "id": "parisian",
+          "label": "巴黎人 / 伦敦人",
+          "sub": "The Parisian & Londoner",
+          "x": 0.41863,
+          "y": 0.6706,
+          "zoom": 1.1,
+          "zone": "taipa_cotai",
+          "tier": 2,
+          "category": "resort",
+          "desc": "路氹金光大道中段的 1:2 埃菲尔铁塔与英伦地标群。"
+        },
+        {
+          "id": "seac_pai_van",
+          "label": "石排湾郊野公园",
+          "sub": "Seac Pai Van · Giant Pandas",
+          "x": 0.26062,
+          "y": 0.8075,
+          "zoom": 1.2,
+          "zone": "coloane",
+          "tier": 2,
+          "category": "nature",
+          "desc": "路环西北麓绿肺公园，设有澳门大熊猫馆与自然步道。"
+        },
+        {
+          "id": "monte_fort",
+          "label": "大炮台",
+          "sub": "Monte Fort",
+          "x": 0.4369,
+          "y": 0.17781,
+          "zoom": 1.5,
+          "zone": "peninsula",
+          "tier": 3,
+          "category": "heritage",
+          "desc": "紧邻大三巴的 17 世纪军事炮台遗址与澳门博物馆所在地。"
+        },
+        {
+          "id": "ponte_16",
+          "label": "十六浦 / 内港",
+          "sub": "Ponte 16 · Inner Harbour",
+          "x": 0.34384,
+          "y": 0.15547,
+          "zoom": 1.4,
+          "zone": "peninsula",
+          "tier": 3,
+          "category": "landmark",
+          "desc": "内港码头沿岸欧陆风格综合建筑，见证老港区繁华变迁。"
+        },
+        {
+          "id": "fishermans_wharf",
+          "label": "渔人码头 / 科学馆",
+          "sub": "Fisherman's Wharf & Science Center",
+          "x": 0.60085,
+          "y": 0.29281,
+          "zoom": 1.1,
+          "zone": "peninsula",
+          "tier": 3,
+          "category": "landmark",
+          "desc": "新口岸海滨贝聿铭银锥科学馆与古罗马竞技场主题街区。"
+        },
+        {
+          "id": "taipa_houses",
+          "label": "龙环葡韵",
+          "sub": "Taipa Houses-Museum",
+          "x": 0.43291,
+          "y": 0.58028,
+          "zoom": 1.5,
+          "zone": "taipa_cotai",
+          "tier": 3,
+          "category": "heritage",
+          "desc": "五幢薄荷绿葡式海边住宅博物馆，紧邻湿地生态池。"
+        },
+        {
+          "id": "wynn_palace",
+          "label": "永利皇宫",
+          "sub": "Wynn Palace",
+          "x": 0.55039,
+          "y": 0.67576,
+          "zoom": 1.2,
+          "zone": "taipa_cotai",
+          "tier": 3,
+          "category": "resort",
+          "desc": "环湖缆车与大型音乐喷泉表演湖，位于路氹城东侧。"
+        },
+        {
+          "id": "studio_city",
+          "label": "新濠影汇",
+          "sub": "Studio City",
+          "x": 0.3751,
+          "y": 0.69435,
+          "zoom": 1.2,
+          "zone": "taipa_cotai",
+          "tier": 3,
+          "category": "resort",
+          "desc": "中央嵌有全球首座 8 字形摩天轮的好莱坞主题度假村。"
+        },
+        {
+          "id": "cheoc_van",
+          "label": "竹湾海滩",
+          "sub": "Cheoc Van Beach",
+          "x": 0.19589,
+          "y": 0.93333,
+          "zoom": 1.3,
+          "zone": "coloane",
+          "tier": 3,
+          "category": "nature",
+          "desc": "路环南端翠山环抱的宁静小海湾，水清沙幼氛围惬意。"
+        },
+        {
+          "id": "ka_ho",
+          "label": "九澳圣母村",
+          "sub": "Ka Ho Village",
+          "x": 0.72506,
+          "y": 0.84472,
+          "zoom": 1.2,
+          "zone": "coloane",
+          "tier": 3,
+          "category": "heritage",
+          "desc": "路环东端历史村落，保留七苦圣母小堂与灯塔海岸景观。"
+        }
+      ],
+      "regions": [
+        {
+          "id": "reg_peninsula",
+          "label": "澳門半島",
+          "sub": "Macau Peninsula",
+          "x": 0.46496,
+          "y": 0.19401
+        },
+        {
+          "id": "reg_taipa",
+          "label": "氹仔",
+          "sub": "Taipa",
+          "x": 0.41824,
+          "y": 0.52932
+        },
+        {
+          "id": "reg_cotai",
+          "label": "路氹城",
+          "sub": "Cotai",
+          "x": 0.40285,
+          "y": 0.65661
+        },
+        {
+          "id": "reg_coloane",
+          "label": "路環",
+          "sub": "Coloane",
+          "x": 0.31179,
+          "y": 0.86316
         }
       ]
     }
