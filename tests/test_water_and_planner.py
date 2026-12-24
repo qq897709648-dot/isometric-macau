@@ -1,0 +1,197 @@
+"""Unit tests for procedural pure-water pixelation and tiered auto-expansion planner."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from macao_iso.auto_planner import CURATED_W4_W13, plan_next_tile
+from macao_iso.db import (
+    get_detailed_stats,
+    get_quadrant,
+    get_stats,
+    init_db,
+    upsert_quadrant_generation,
+    upsert_quadrant_render,
+)
+from macao_iso.geo import QUADRANT_OFFSETS, QUADRANT_SIZE, image_to_png_bytes
+from macao_iso.water_fill import (
+    PROCEDURAL_WATER_NOTE,
+    WATER_PALETTE,
+    clear_procedural_water,
+    detect_pure_water_quadrants,
+    generate_pixel_water_quadrant,
+    is_pure_water_render,
+)
+
+SAMPLE_CONFIG = {
+    "name": "macao",
+    "seed": {"lat": 22.1906, "lng": 113.5432},
+    "camera_azimuth_degrees": -20,
+    "camera_elevation_degrees": -45,
+    "view_height_meters": 300,
+    "height_px": 1024,
+}
+
+
+def _png(img: Image.Image) -> bytes:
+    return image_to_png_bytes(img.convert("RGBA"))
+
+
+def test_is_pure_water_render_accepts_smooth_water_and_rejects_features():
+    # Smooth teal-green open water (subtle variation)
+    water = Image.new("RGB", (QUADRANT_SIZE, QUADRANT_SIZE), (74, 114, 126))
+    draw_w = ImageDraw.Draw(water)
+    for y in range(0, QUADRANT_SIZE, 16):
+        draw_w.line([(0, y), (QUADRANT_SIZE, y)], fill=(77, 117, 129), width=4)
+    assert is_pure_water_render(_png(water)) is True
+
+    # Thin bright bridge deck across water MUST be rejected
+    with_bridge = water.copy()
+    ImageDraw.Draw(with_bridge).line([(0, 120), (511, 240)], fill=(215, 215, 210), width=6)
+    assert is_pure_water_render(_png(with_bridge)) is False
+
+    # Warm building / sandy coastline patch MUST be rejected
+    with_building = water.copy()
+    ImageDraw.Draw(with_building).rectangle([200, 200, 230, 230], fill=(175, 130, 95))
+    assert is_pure_water_render(_png(with_building)) is False
+
+    # High-variance urban land MUST be rejected
+    land = Image.new("RGB", (QUADRANT_SIZE, QUADRANT_SIZE), (120, 125, 128))
+    dl = ImageDraw.Draw(land)
+    for x in range(0, QUADRANT_SIZE, 32):
+        for y in range(0, QUADRANT_SIZE, 32):
+            c = (155, 150, 145) if ((x + y) // 32) % 2 == 0 else (75, 80, 86)
+            dl.rectangle([x, y, x + 28, y + 28], fill=c)
+    assert is_pure_water_render(_png(land)) is False
+
+
+def test_generate_pixel_water_quadrant_is_retro_aligned_and_deterministic():
+    im1 = generate_pixel_water_quadrant(5, 7, size=512, pixel_size=2)
+    im2 = generate_pixel_water_quadrant(5, 7, size=512, pixel_size=2)
+    assert im1.size == (512, 512)
+    assert im1.mode == "RGBA"
+    assert im1.tobytes() == im2.tobytes()
+
+    # Check 2x2 pixel-block alignment and exact palette membership
+    pal_set = set(WATER_PALETTE)
+    rgb = im1.convert("RGB")
+    for y in range(0, 64, 2):
+        for x in range(0, 64, 2):
+            p = rgb.getpixel((x, y))
+            assert p in pal_set
+            assert rgb.getpixel((x + 1, y)) == p
+            assert rgb.getpixel((x, y + 1)) == p
+            assert rgb.getpixel((x + 1, y + 1)) == p
+
+    # Adjacent quadrant seam color distribution should be continuous (no stark step)
+    right = generate_pixel_water_quadrant(6, 7, size=512, pixel_size=2).convert("RGB")
+    left_edge_r = [rgb.getpixel((511, y))[0] for y in range(0, 512, 2)]
+    right_edge_r = [right.getpixel((0, y))[0] for y in range(0, 512, 2)]
+    assert abs(sum(left_edge_r) - sum(right_edge_r)) / len(left_edge_r) < 10.0
+
+
+def test_db_notes_detailed_stats_and_clear_procedural(tmp_path: Path):
+    _, conn = init_db(tmp_path, SAMPLE_CONFIG)
+    render_blob = _png(Image.new("RGB", (QUADRANT_SIZE, QUADRANT_SIZE), (70, 110, 122)))
+    gen_blob = _png(Image.new("RGB", (QUADRANT_SIZE, QUADRANT_SIZE), (42, 113, 125)))
+
+    for qx, qy in [(0, 0), (1, 0), (2, 0), (-5, 1)]:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, qy, render_blob)
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, 0, 0, gen_blob)  # AI
+    upsert_quadrant_generation(
+        conn, SAMPLE_CONFIG, 1, 0, gen_blob, notes=PROCEDURAL_WATER_NOTE
+    )
+    conn.commit()
+
+    # Existing get_stats contract must remain strictly unchanged
+    assert get_stats(conn) == {"total": 4, "rendered": 4, "generated": 2}
+    assert get_detailed_stats(conn) == {
+        "total": 4,
+        "rendered": 4,
+        "generated": 2,
+        "procedural_water": 1,
+        "ai_generated": 1,
+    }
+
+    # Protected curated coord (-5, 1) must NOT be detected as pure water
+    detected = detect_pure_water_quadrants(conn)
+    assert (2, 0) in detected
+    assert (-5, 1) not in detected
+
+    # AI upsert overwrites and clears procedural_water note
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, 1, 0, gen_blob)
+    conn.commit()
+    assert get_detailed_stats(conn)["procedural_water"] == 0
+    assert get_detailed_stats(conn)["ai_generated"] == 2
+
+    # Add procedural row and verify clean rollback
+    upsert_quadrant_generation(
+        conn, SAMPLE_CONFIG, 2, 0, gen_blob, notes=PROCEDURAL_WATER_NOTE
+    )
+    conn.commit()
+    assert clear_procedural_water(conn) == 1
+    assert get_quadrant(conn, 2, 0)[1] is None
+    assert get_stats(conn)["generated"] == 2
+    conn.close()
+
+
+def test_auto_planner_curated_order_modes_and_done(tmp_path: Path):
+    _, conn = init_db(tmp_path, SAMPLE_CONFIG)
+    blob = _png(Image.new("RGB", (64, 64), (80, 120, 130)))
+
+    # Seed W4 and W5 quadrants; mark W4 already AI-generated -> planner must jump to W5
+    w4_qx, w4_qy, w4_idx, _ = CURATED_W4_W13[0]
+    w5_qx, w5_qy, w5_idx, _ = CURATED_W4_W13[1]
+    for i in w4_idx:
+        dx, dy = QUADRANT_OFFSETS[i]
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, w4_qx + dx, w4_qy + dy, blob)
+        upsert_quadrant_generation(conn, SAMPLE_CONFIG, w4_qx + dx, w4_qy + dy, blob)
+    for i in w5_idx:
+        dx, dy = QUADRANT_OFFSETS[i]
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, w5_qx + dx, w5_qy + dy, blob)
+    conn.commit()
+
+    p = plan_next_tile(conn, SAMPLE_CONFIG)
+    assert p["done"] is False
+    assert (p["qx"], p["qy"]) == (w5_qx, w5_qy)
+    assert p["targets"] == ",".join(str(i) for i in w5_idx)
+
+    # Mark W5 done and add a precision-zone 2x2 near Macau Airport (20, 30) -> precision-2quad
+    for i in w5_idx:
+        dx, dy = QUADRANT_OFFSETS[i]
+        upsert_quadrant_generation(conn, SAMPLE_CONFIG, w5_qx + dx, w5_qy + dy, blob)
+
+    for dx, dy in QUADRANT_OFFSETS:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, 20 + dx, 30 + dy, blob)
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, 20, 30, blob)
+    conn.commit()
+
+    p_prec = plan_next_tile(conn, SAMPLE_CONFIG)
+    assert p_prec["done"] is False
+    assert (p_prec["qx"], p_prec["qy"]) == (20, 30)
+    assert p_prec["infill_mode"] == "precision-2quad"
+    assert len(p_prec["target_indices"]) == 2
+
+    # Mark Airport tile done; add non-precision 2x2 far out (16, 40) with 1 AI anchor -> fast-3quad-L
+    for dx, dy in QUADRANT_OFFSETS:
+        upsert_quadrant_generation(conn, SAMPLE_CONFIG, 20 + dx, 30 + dy, blob)
+
+    for dx, dy in QUADRANT_OFFSETS:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, 16 + dx, 40 + dy, blob)
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, 16, 40, blob)
+    conn.commit()
+
+    p2 = plan_next_tile(conn, SAMPLE_CONFIG)
+    assert p2["done"] is False
+    assert (p2["qx"], p2["qy"]) == (16, 40)
+    assert p2["infill_mode"] == "fast-3quad-L"
+    assert p2["targets"] == "1,2,3"
+
+    # Mark remaining cells generated -> done=True
+    for dx, dy in QUADRANT_OFFSETS:
+        upsert_quadrant_generation(conn, SAMPLE_CONFIG, 16 + dx, 40 + dy, blob)
+    conn.commit()
+    assert plan_next_tile(conn, SAMPLE_CONFIG)["done"] is True
+    conn.close()

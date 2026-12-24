@@ -138,6 +138,7 @@ def upsert_quadrant_generation(
     qx: int,
     qy: int,
     png_bytes: bytes,
+    notes: str | None = None,
 ) -> None:
     """Insert or update a quadrant's pixel-art generation BLOB while preserving render."""
     lat, lng = quadrant_to_tile_center(config, qx, qy)
@@ -145,17 +146,18 @@ def upsert_quadrant_generation(
     conn.execute(
         """
         INSERT INTO quadrants (
-            quadrant_x, quadrant_y, lat, lng, tile_row, tile_col, quadrant_index, generation
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            quadrant_x, quadrant_y, lat, lng, tile_row, tile_col, quadrant_index, generation, notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(quadrant_x, quadrant_y) DO UPDATE SET
             lat = excluded.lat,
             lng = excluded.lng,
             tile_row = excluded.tile_row,
             tile_col = excluded.tile_col,
             quadrant_index = excluded.quadrant_index,
-            generation = excluded.generation
+            generation = excluded.generation,
+            notes = excluded.notes
         """,
-        (qx, qy, lat, lng, tile_row, tile_col, quadrant_index, png_bytes),
+        (qx, qy, lat, lng, tile_row, tile_col, quadrant_index, png_bytes, notes),
     )
 
 
@@ -255,6 +257,28 @@ def get_stats(conn: sqlite3.Connection) -> dict[str, int]:
     }
 
 
+def get_detailed_stats(conn: sqlite3.Connection) -> dict[str, int]:
+    """Return total, rendered, generated, procedural_water, and ai_generated counts."""
+    row = conn.execute(
+        """
+        SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN render IS NOT NULL THEN 1 ELSE 0 END) AS rendered,
+            SUM(CASE WHEN generation IS NOT NULL THEN 1 ELSE 0 END) AS generated,
+            SUM(CASE WHEN generation IS NOT NULL AND notes = 'procedural_water' THEN 1 ELSE 0 END) AS procedural_water,
+            SUM(CASE WHEN generation IS NOT NULL AND COALESCE(notes, '') != 'procedural_water' THEN 1 ELSE 0 END) AS ai_generated
+        FROM quadrants
+        """
+    ).fetchone()
+    return {
+        "total": int(row["total"] or 0),
+        "rendered": int(row["rendered"] or 0),
+        "generated": int(row["generated"] or 0),
+        "procedural_water": int(row["procedural_water"] or 0),
+        "ai_generated": int(row["ai_generated"] or 0),
+    }
+
+
 __all__ = [
     "SCHEMA_VERSION",
     "init_db",
@@ -267,6 +291,7 @@ __all__ = [
     "list_quadrants_summary",
     "get_bounds",
     "get_stats",
+    "get_detailed_stats",
     "image_to_png_bytes",
     "png_bytes_to_image",
 ]
