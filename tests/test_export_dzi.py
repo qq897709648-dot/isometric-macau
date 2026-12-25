@@ -8,11 +8,18 @@ from pathlib import Path
 
 from PIL import Image
 
-from macao_iso.db import init_db, upsert_quadrant_render
+from macao_iso.db import (
+    get_ai_generated_bounds,
+    init_db,
+    upsert_quadrant_generation,
+    upsert_quadrant_render,
+)
 from macao_iso.export_dzi import (
     LANDMARKS_CORE,
     LANDMARKS_MACAU_FULL_LL,
+    PROCEDURAL_WATER_NOTE,
     REGIONS_MACAU_LL,
+    build_shared_retro_palette_from_db,
     export_db_to_dzi,
     export_image_to_dzi,
 )
@@ -147,3 +154,82 @@ def test_landmark_catalog_schema():
     for lm in LANDMARKS_MACAU_FULL_LL:
         assert lm["id"] not in seen_ids
         seen_ids.add(lm["id"])
+
+
+def test_ai_generated_bounds_and_retro_export(tmp_path: Path):
+    cfg = {
+        "name": "macao",
+        "seed": {"lat": 22.1906, "lng": 113.5432},
+        "camera_azimuth_degrees": -20,
+        "camera_elevation_degrees": -45,
+        "view_height_meters": 300,
+        "height_px": 1024,
+    }
+    db_dir = tmp_path / "db_retro"
+    _, conn = init_db(db_dir, cfg)
+
+    # Create smooth gradient for AI tile, solid water for procedural, solid grey for raw render
+    grad = Image.new("RGBA", (512, 512))
+    grad.putdata(
+        [
+            (x % 256, y % 256, (x + y) % 256, 255)
+            for y in range(512)
+            for x in range(512)
+        ]
+    )
+    water = Image.new("RGBA", (512, 512), (42, 113, 125, 255))
+    raw = Image.new("RGBA", (512, 512), (120, 125, 130, 255))
+
+    for qx, qy in [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)]:
+        upsert_quadrant_render(conn, cfg, qx, qy, image_to_png_bytes(raw))
+    upsert_quadrant_generation(conn, cfg, 0, 0, image_to_png_bytes(grad))
+    upsert_quadrant_generation(
+        conn, cfg, 2, 1, image_to_png_bytes(water), notes=PROCEDURAL_WATER_NOTE
+    )
+    conn.commit()
+
+    # Procedural water at (2, 1) must be excluded from AI bounds
+    assert get_ai_generated_bounds(conn) == {
+        "x_min": 0,
+        "y_min": 0,
+        "x_max": 0,
+        "y_max": 0,
+        "width_q": 1,
+        "height_q": 1,
+    }
+
+    pal = build_shared_retro_palette_from_db(conn, max_colors=32)
+    assert pal is not None
+
+    out_dir = tmp_path / "dzi_retro"
+    info = export_db_to_dzi(
+        conn,
+        out_dir,
+        "hybrid_retro",
+        bounds=(0, 0, 2, 1),
+        layer="hybrid",
+        scale=0.5,
+        fmt="webp",
+        lossless=True,
+        retro_generated=True,
+        pixel_size=2,
+        max_colors=32,
+        dither_strength=16.0,
+        palette_img=pal,
+    )
+    conn.close()
+
+    # 3x2 quadrants at scale=0.5 -> 768x512 (max_level=10)
+    assert info["width"] == 768 and info["height"] == 512
+    tile_00 = out_dir / "hybrid_retro_files" / "10" / "0_0.webp"
+    tile_21 = out_dir / "hybrid_retro_files" / "10" / "2_1.webp"
+    with Image.open(tile_00) as im00, Image.open(tile_21) as im21:
+        # AI quadrant (0,0) quantized down cleanly to <= 32 colors
+        c00 = im00.crop((0, 0, 200, 200)).getcolors(maxcolors=512)
+        assert c00 is not None and len(c00) <= 32
+        # Procedural water (2,1) stays exact turquoise RGB(42,113,125)
+        assert im21.getpixel((100, 100)) == (42, 113, 125)
+        # Ungenerated raw render (1,0) at bottom-right of tile 0_0 (Wait: x=256 is in tile 1_0)
+    tile_10 = out_dir / "hybrid_retro_files" / "10" / "1_0.webp"
+    with Image.open(tile_10) as im10:
+        assert im10.getpixel((100, 100)) == (120, 125, 130)

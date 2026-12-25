@@ -46,18 +46,65 @@ def _make_bayer_offset_images(
     )
 
 
+def build_shared_retro_palette(
+    images: list[Image.Image],
+    max_colors: int = 192,
+    extra_colors: list[tuple[int, int, int]] | None = None,
+    sharpen: bool = True,
+) -> Image.Image:
+    """
+    Build a shared indexed palette across multiple tiles so adjacent quadrants
+    and streaming row strips quantize identically with zero boundary color seams.
+    """
+    if max_colors < 2 or max_colors > 256:
+        raise ValueError(f"max_colors must be in [2, 256], got {max_colors}")
+
+    samples = images[:64]
+    thumb_sz = 64
+    cols = max(1, min(8, len(samples) or 1))
+    rows = (len(samples) + cols - 1) // cols if samples else 1
+    extra_rows = 1 if extra_colors else 0
+    mosaic_w = max(cols * thumb_sz, (len(extra_colors) * 16) if extra_colors else thumb_sz)
+    mosaic_h = rows * thumb_sz + extra_rows * 16
+    mosaic = Image.new("RGB", (mosaic_w, mosaic_h), (42, 113, 125))
+
+    for idx, src in enumerate(samples):
+        thumb = src.convert("RGB")
+        if sharpen:
+            thumb = thumb.filter(ImageFilter.UnsharpMask(radius=1.0, percent=135, threshold=2))
+            thumb = ImageEnhance.Color(thumb).enhance(1.10)
+        thumb = thumb.resize((thumb_sz, thumb_sz), resample=Image.Resampling.BOX)
+        cx = (idx % cols) * thumb_sz
+        cy = (idx // cols) * thumb_sz
+        mosaic.paste(thumb, (cx, cy))
+
+    if extra_colors:
+        draw = ImageDraw.Draw(mosaic)
+        y0 = rows * thumb_sz
+        for i, rgb in enumerate(extra_colors):
+            x0 = i * 16
+            draw.rectangle([x0, y0, x0 + 15, y0 + 15], fill=rgb)
+
+    return mosaic.quantize(
+        colors=max_colors,
+        method=Image.Quantize.MEDIANCUT,
+        dither=Image.Dither.NONE,
+    )
+
+
 def pixelize_retro(
     img: Image.Image,
     pixel_size: int = 2,
     max_colors: int = 192,
     dither_strength: float = 20.0,
     sharpen: bool = True,
+    palette_img: Image.Image | None = None,
 ) -> Image.Image:
     """
     Convert an isometric image into crisp late-1990s SVGA pixel art:
     1. Optional mild unsharp mask + slight saturation boost for retro pop.
     2. Downsample by pixel_size using BOX resampling onto a strict pixel grid.
-    3. Extract an optimal <= max_colors indexed palette (MEDIANCUT).
+    3. Extract an optimal <= max_colors indexed palette (MEDIANCUT), or reuse `palette_img`.
     4. Apply 4x4 ordered Bayer dithering via saturated add/subtract.
     5. Quantize to the fixed palette (no error diffusion) & nearest-upscale back to (W, H).
     """
@@ -81,10 +128,14 @@ def pixelize_retro(
         else cropped.resize((gw, gh), resample=Image.Resampling.BOX)
     )
 
-    pal_img = small.quantize(
-        colors=max_colors,
-        method=Image.Quantize.MEDIANCUT,
-        dither=Image.Dither.NONE,
+    pal_img = (
+        palette_img
+        if palette_img is not None
+        else small.quantize(
+            colors=max_colors,
+            method=Image.Quantize.MEDIANCUT,
+            dither=Image.Dither.NONE,
+        )
     )
 
     if dither_strength > 0:

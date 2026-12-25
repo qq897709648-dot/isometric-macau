@@ -279,6 +279,36 @@ def get_detailed_stats(conn: sqlite3.Connection) -> dict[str, int]:
     }
 
 
+def get_ai_generated_bounds(conn: sqlite3.Connection) -> dict[str, int] | None:
+    """Return bounding box over AI-generated quadrants (excluding procedural_water)."""
+    row = conn.execute(
+        """
+        SELECT
+            MIN(quadrant_x) AS x_min,
+            MIN(quadrant_y) AS y_min,
+            MAX(quadrant_x) AS x_max,
+            MAX(quadrant_y) AS y_max
+        FROM quadrants
+        WHERE generation IS NOT NULL
+          AND COALESCE(notes, '') != 'procedural_water'
+        """
+    ).fetchone()
+    if not row or row["x_min"] is None:
+        return None
+    x_min = int(row["x_min"])
+    y_min = int(row["y_min"])
+    x_max = int(row["x_max"])
+    y_max = int(row["y_max"])
+    return {
+        "x_min": x_min,
+        "y_min": y_min,
+        "x_max": x_max,
+        "y_max": y_max,
+        "width_q": x_max - x_min + 1,
+        "height_q": y_max - y_min + 1,
+    }
+
+
 __all__ = [
     "SCHEMA_VERSION",
     "init_db",
@@ -290,6 +320,7 @@ __all__ = [
     "has_quadrant_render",
     "list_quadrants_summary",
     "get_bounds",
+    "get_ai_generated_bounds",
     "get_stats",
     "get_detailed_stats",
     "image_to_png_bytes",

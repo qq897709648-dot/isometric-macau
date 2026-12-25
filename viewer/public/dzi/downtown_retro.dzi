@@ -3,5 +3,5 @@
   Format="webp"
   Overlap="1"
   TileSize="256">
-  <Size Height="3072" Width="2048"/>
+  <Size Height="4608" Width="5632"/>
 </Image>

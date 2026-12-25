@@ -13,12 +13,25 @@ from typing import Any
 
 from PIL import Image
 
-from macao_iso.db import get_bounds, get_stats, get_stored_config, open_db
+from macao_iso.db import (
+    get_ai_generated_bounds,
+    get_bounds,
+    get_stats,
+    get_stored_config,
+    open_db,
+)
 from macao_iso.geo import QUADRANT_SIZE, latlon_to_quadrant, load_config, png_bytes_to_image
-from macao_iso.pixel_postprocess import pixelize_retro
-from macao_iso.stitch_preview import stitch_region
+from macao_iso.pixel_postprocess import build_shared_retro_palette, pixelize_retro
 
-DOWNTOWN_BOUNDS = (-1, -3, 2, 2)  # 4x6 = 24 contiguous completed historic + downtown quadrants (2048x3072)
+DOWNTOWN_BOUNDS = (-1, -3, 2, 2)  # Fallback core bounds if no AI quadrants exist yet
+PROCEDURAL_WATER_NOTE = "procedural_water"
+_WATER_SWATCHES: tuple[tuple[int, int, int], ...] = (
+    (34, 98, 112),
+    (42, 113, 125),
+    (49, 122, 134),
+    (62, 136, 147),
+    (88, 160, 169),
+)
 
 # Landmark coordinates expressed in continuous quadrant space (qx, qy)
 LANDMARKS_CORE: list[dict[str, Any]] = [
@@ -214,6 +227,82 @@ def _build_macau_regions(config: dict[str, Any]) -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+def _build_showcase_landmarks(
+    config: dict[str, Any] | None,
+    bounds: tuple[int, int, int, int],
+    showcase_scale: float = 1.0,
+) -> list[dict[str, Any]]:
+    """Combine calibrated LANDMARKS_CORE with any full-Macau landmarks inside showcase bounds."""
+    x_min, y_min, x_max, y_max = bounds
+    out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    def _in_bounds(lm: dict[str, Any]) -> bool:
+        return (x_min <= lm["qx"] <= x_max + 1) and (y_min <= lm["qy"] <= y_max + 1)
+
+    for lm in LANDMARKS_CORE:
+        if _in_bounds(lm):
+            entry = dict(lm)
+            if showcase_scale != 1.0:
+                entry["zoom"] = round(max(1.0, float(lm["zoom"]) * showcase_scale), 2)
+            out.append(entry)
+            seen_ids.add(lm["id"])
+
+    if config is not None:
+        for lm in _build_full_macau_landmarks(config):
+            if lm["id"] in seen_ids or not _in_bounds(lm):
+                continue
+            entry = dict(lm)
+            base_z = max(1.2, min(2.4, float(lm["zoom"]) * 1.4))
+            entry["zoom"] = round(
+                base_z if showcase_scale == 1.0 else max(0.9, base_z * showcase_scale),
+                2,
+            )
+            out.append(entry)
+            seen_ids.add(lm["id"])
+    return out
+
+
+def build_shared_retro_palette_from_db(
+    conn: sqlite3.Connection, max_colors: int = 192
+) -> Image.Image | None:
+    """Build a shared 192-color retro palette sampled across all AI-generated quadrants."""
+    rows = conn.execute(
+        """
+        SELECT generation
+        FROM quadrants
+        WHERE generation IS NOT NULL
+          AND COALESCE(notes, '') != ?
+        ORDER BY quadrant_y, quadrant_x
+        """,
+        (PROCEDURAL_WATER_NOTE,),
+    ).fetchall()
+    if not rows:
+        return None
+
+    total = len(rows)
+    max_samples = 64
+    if total > max_samples:
+        indices = [int(i * (total - 1) / (max_samples - 1)) for i in range(max_samples)]
+        sampled_rows = [rows[i] for i in indices]
+    else:
+        sampled_rows = rows
+
+    images: list[Image.Image] = []
+    try:
+        for r in sampled_rows:
+            images.append(png_bytes_to_image(r["generation"]).convert("RGB"))
+        return build_shared_retro_palette(
+            images,
+            max_colors=max_colors,
+            extra_colors=list(_WATER_SWATCHES),
+            sharpen=True,
+        )
+    finally:
+        for im in images:
+            im.close()
 
 
 def _normalize_landmarks(
@@ -459,6 +548,61 @@ class _StreamingLevelWriter:
                 self.buf = None
 
 
+def _prepare_quadrant_image(
+    render_blob: bytes | None,
+    gen_blob: bytes | None,
+    notes: str,
+    layer: str,
+    cell_px: int,
+    scale: float,
+    retro_generated: bool,
+    pixel_size: int,
+    max_colors: int,
+    dither_strength: float,
+    palette_img: Image.Image | None,
+) -> Image.Image | None:
+    if layer == "render":
+        blob = render_blob
+        is_gen = False
+    elif layer == "generation":
+        blob = gen_blob
+        is_gen = gen_blob is not None
+    else:
+        blob = gen_blob if gen_blob is not None else render_blob
+        is_gen = gen_blob is not None
+    if blob is None:
+        return None
+
+    is_proc_water = is_gen and (notes == PROCEDURAL_WATER_NOTE)
+    q_img = png_bytes_to_image(blob).convert("RGB")
+    if retro_generated and is_gen:
+        if is_proc_water:
+            if q_img.size != (cell_px, cell_px):
+                q_img = q_img.resize((cell_px, cell_px), resample=Image.Resampling.NEAREST)
+        else:
+            if q_img.size != (cell_px, cell_px):
+                q_img = q_img.resize((cell_px, cell_px), resample=Image.Resampling.BOX)
+            eff_px = max(1, int(round(pixel_size * scale)))
+            q_retro = pixelize_retro(
+                q_img,
+                pixel_size=eff_px,
+                max_colors=max_colors,
+                dither_strength=dither_strength,
+                sharpen=True,
+                palette_img=palette_img,
+            )
+            q_img.close()
+            q_img = q_retro
+    elif q_img.size != (cell_px, cell_px):
+        resample = (
+            Image.Resampling.NEAREST
+            if is_proc_water
+            else Image.Resampling.LANCZOS
+        )
+        q_img = q_img.resize((cell_px, cell_px), resample=resample)
+    return q_img
+
+
 def export_db_to_dzi(
     conn: sqlite3.Connection,
     out_dir: Path | str,
@@ -473,6 +617,11 @@ def export_db_to_dzi(
     quality: int = 82,
     bg_color: tuple[int, int, int] = (15, 17, 21),
     quadrant_size: int = QUADRANT_SIZE,
+    retro_generated: bool = False,
+    pixel_size: int = 2,
+    max_colors: int = 192,
+    dither_strength: float = 20.0,
+    palette_img: Image.Image | None = None,
 ) -> dict[str, Any]:
     """
     Stream quadrants directly from SQLite into a DZI WebP pyramid with low peak RAM.
@@ -494,19 +643,50 @@ def export_db_to_dzi(
     max_level = math.ceil(math.log2(max(width, height)))
 
     if max_level < 2 or cell_px % 4 != 0:
-        img = stitch_region(
-            conn, layer=layer, scale=scale, bounds=bounds, quadrant_size=quadrant_size
-        )
-        return export_image_to_dzi(
-            img,
-            out_dir,
-            name,
-            tile_size=tile_size,
-            overlap=overlap,
-            fmt=fmt,
-            lossless=lossless,
-            quality=quality,
-        )
+        canvas = Image.new("RGB", (width, height), bg_color)
+        rows = conn.execute(
+            """
+            SELECT quadrant_x, quadrant_y, render, generation, COALESCE(notes, '') AS notes
+            FROM quadrants
+            WHERE quadrant_x BETWEEN ? AND ?
+              AND quadrant_y BETWEEN ? AND ?
+            """,
+            (x_min, x_max, y_min, y_max),
+        ).fetchall()
+        for row in rows:
+            q_img = _prepare_quadrant_image(
+                render_blob=row["render"],
+                gen_blob=row["generation"],
+                notes=str(row["notes"] or ""),
+                layer=layer,
+                cell_px=cell_px,
+                scale=scale,
+                retro_generated=retro_generated,
+                pixel_size=pixel_size,
+                max_colors=max_colors,
+                dither_strength=dither_strength,
+                palette_img=palette_img,
+            )
+            if q_img is None:
+                continue
+            canvas.paste(
+                q_img,
+                ((int(row["quadrant_x"]) - x_min) * cell_px, (int(row["quadrant_y"]) - y_min) * cell_px),
+            )
+            q_img.close()
+        try:
+            return export_image_to_dzi(
+                canvas,
+                out_dir,
+                name,
+                tile_size=tile_size,
+                overlap=overlap,
+                fmt=fmt,
+                lossless=lossless,
+                quality=quality,
+            )
+        finally:
+            canvas.close()
 
     target_dir = Path(out_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -532,7 +712,7 @@ def export_db_to_dzi(
         strip = Image.new("RGB", (width, cell_px), bg_color)
         rows = conn.execute(
             """
-            SELECT quadrant_x, render, generation
+            SELECT quadrant_x, render, generation, COALESCE(notes, '') AS notes
             FROM quadrants
             WHERE quadrant_y = ?
               AND quadrant_x BETWEEN ? AND ?
@@ -542,25 +722,21 @@ def export_db_to_dzi(
 
         for row in rows:
             qx = int(row["quadrant_x"])
-            render_blob = row["render"]
-            gen_blob = row["generation"]
-            if layer == "render":
-                blob = render_blob
-            elif layer == "generation":
-                blob = gen_blob
-            else:
-                blob = gen_blob if gen_blob is not None else render_blob
-            if blob is None:
+            q_img = _prepare_quadrant_image(
+                render_blob=row["render"],
+                gen_blob=row["generation"],
+                notes=str(row["notes"] or ""),
+                layer=layer,
+                cell_px=cell_px,
+                scale=scale,
+                retro_generated=retro_generated,
+                pixel_size=pixel_size,
+                max_colors=max_colors,
+                dither_strength=dither_strength,
+                palette_img=palette_img,
+            )
+            if q_img is None:
                 continue
-
-            q_img = png_bytes_to_image(blob).convert("RGB")
-            if q_img.size != (cell_px, cell_px):
-                resample = (
-                    Image.Resampling.NEAREST
-                    if layer == "generation"
-                    else Image.Resampling.LANCZOS
-                )
-                q_img = q_img.resize((cell_px, cell_px), resample=resample)
             strip.paste(q_img, ((qx - x_min) * cell_px, 0))
             q_img.close()
 
@@ -672,40 +848,86 @@ def export_macao_viewer_assets(
         layer_id = "macau_full" if is_full_macau else "peninsula_hybrid"
         layer_label = "全澳地图 (全境)" if is_full_macau else "半岛全览 (8×8)"
         layer_short = "全澳地图" if is_full_macau else "半岛全览"
-        full_quality = 82 if is_full_macau else 90
+        full_quality = 92
 
         config = get_stored_config(conn)
         if config is None:
             cfg_path = Path("macao_config.json")
             config = load_config(cfg_path) if cfg_path.exists() else None
 
-        # 1. Downtown Retro (2px Bayer, lossless WebP)
-        print("🕹️ [1/3] 导出 downtown_retro (无损 WebP 2px Bayer)...")
-        dt_hd = stitch_region(
-            conn, layer="generation", scale=1.0, bounds=DOWNTOWN_BOUNDS
+        ai_bounds_dict = get_ai_generated_bounds(conn)
+        if ai_bounds_dict is not None:
+            showcase_bounds = (
+                ai_bounds_dict["x_min"],
+                ai_bounds_dict["y_min"],
+                ai_bounds_dict["x_max"],
+                ai_bounds_dict["y_max"],
+            )
+            showcase_w_q = ai_bounds_dict["width_q"]
+            showcase_h_q = ai_bounds_dict["height_q"]
+        else:
+            showcase_bounds = DOWNTOWN_BOUNDS
+            showcase_w_q = DOWNTOWN_BOUNDS[2] - DOWNTOWN_BOUNDS[0] + 1
+            showcase_h_q = DOWNTOWN_BOUNDS[3] - DOWNTOWN_BOUNDS[1] + 1
+
+        max_span = max(showcase_w_q, showcase_h_q)
+        if max_span <= 16:
+            showcase_scale = 1.0
+            retro_lossless = True
+            retro_quality = 100
+            hd_quality = 92
+        else:
+            showcase_scale = 0.5
+            retro_lossless = False
+            retro_quality = 92
+            hd_quality = 90
+
+        print(f"🎨 构建共享 {colors} 色复古调色盘...")
+        shared_palette = build_shared_retro_palette_from_db(conn, max_colors=colors)
+
+        # 1. Retro Pixel Showcase (all AI-generated quadrants, fine pixel grid + shared palette)
+        print(
+            f"🕹️ [1/3] 导出 downtown_retro ({showcase_w_q}×{showcase_h_q} 象限, "
+            f"scale={showcase_scale}, {pixel_size}px Bayer, lossless={retro_lossless})..."
         )
-        dt_retro = pixelize_retro(
-            dt_hd,
+        retro_info = export_db_to_dzi(
+            conn,
+            out_dir,
+            "downtown_retro",
+            bounds=showcase_bounds,
+            layer="generation",
+            scale=showcase_scale,
+            fmt="webp",
+            lossless=retro_lossless,
+            quality=retro_quality,
+            retro_generated=True,
             pixel_size=pixel_size,
             max_colors=colors,
             dither_strength=dither,
+            palette_img=shared_palette,
         )
-        retro_info = export_image_to_dzi(
-            dt_retro, out_dir, "downtown_retro", fmt="webp", lossless=True, quality=100
-        )
-        del dt_retro
         gc.collect()
         print(
             f"   -> {retro_info['width']}x{retro_info['height']}, "
-            f"{retro_info['tile_count']} tiles (lossless)"
+            f"{retro_info['tile_count']} tiles (lossless={retro_lossless})"
         )
 
-        # 2. Downtown HD (original stylized AI output)
-        print("✨ [2/3] 导出 downtown_hd (高清插画版)...")
-        hd_info = export_image_to_dzi(
-            dt_hd, out_dir, "downtown_hd", fmt="webp", lossless=False, quality=94
+        # 2. HD Illustration Showcase (exact same bounds/scale/landmarks as downtown_retro)
+        print(
+            f"✨ [2/3] 导出 downtown_hd ({showcase_w_q}×{showcase_h_q} 象限, scale={showcase_scale})..."
         )
-        del dt_hd
+        hd_info = export_db_to_dzi(
+            conn,
+            out_dir,
+            "downtown_hd",
+            bounds=showcase_bounds,
+            layer="generation",
+            scale=showcase_scale,
+            fmt="webp",
+            lossless=False,
+            quality=hd_quality,
+            retro_generated=False,
+        )
         gc.collect()
         print(f"   -> {hd_info['width']}x{hd_info['height']}, {hd_info['tile_count']} tiles")
 
@@ -718,9 +940,10 @@ def export_macao_viewer_assets(
         if stale_files.exists():
             shutil.rmtree(stale_files)
 
-        # 3. Full Hybrid Progress (low-RAM band-streaming DZI)
+        # 3. Full Hybrid Progress (fine retro pixel art applied to all generated tiles!)
         print(
-            f"🗺️ [3/3] 导出 {layer_id} ({width_q}×{height_q} 象限, scale={effective_full_scale}, 流式低内存导出)..."
+            f"🗺️ [3/3] 导出 {layer_id} ({width_q}×{height_q} 象限, scale={effective_full_scale}, "
+            f"细像素 Bayer + 流式低内存导出)..."
         )
         pen_info = export_db_to_dzi(
             conn,
@@ -732,6 +955,11 @@ def export_macao_viewer_assets(
             fmt="webp",
             lossless=False,
             quality=full_quality,
+            retro_generated=True,
+            pixel_size=pixel_size,
+            max_colors=colors,
+            dither_strength=dither,
+            palette_img=shared_palette,
         )
         print(
             f"   -> {pen_info['width']}x{pen_info['height']}, {pen_info['tile_count']} tiles"
@@ -739,6 +967,10 @@ def export_macao_viewer_assets(
     finally:
         conn.close()
 
+    showcase_landmarks = _normalize_landmarks(
+        _build_showcase_landmarks(config, showcase_bounds, showcase_scale),
+        showcase_bounds,
+    )
     if is_full_macau and config is not None:
         pen_landmarks = _build_full_macau_landmarks(config)
         pen_regions = _normalize_regions(_build_macau_regions(config), full_bounds)
@@ -763,9 +995,9 @@ def export_macao_viewer_assets(
                 "icon": "🕹️",
                 "pixelated": True,
                 "syncGroup": "downtown",
-                "bounds": list(DOWNTOWN_BOUNDS),
+                "bounds": list(showcase_bounds),
                 **retro_info,
-                "landmarks": _normalize_landmarks(LANDMARKS_CORE, DOWNTOWN_BOUNDS),
+                "landmarks": showcase_landmarks,
                 "regions": [],
             },
             {
@@ -775,9 +1007,9 @@ def export_macao_viewer_assets(
                 "icon": "✨",
                 "pixelated": False,
                 "syncGroup": "downtown",
-                "bounds": list(DOWNTOWN_BOUNDS),
+                "bounds": list(showcase_bounds),
                 **hd_info,
-                "landmarks": _normalize_landmarks(LANDMARKS_CORE, DOWNTOWN_BOUNDS),
+                "landmarks": showcase_landmarks,
                 "regions": [],
             },
             {
@@ -785,7 +1017,7 @@ def export_macao_viewer_assets(
                 "label": layer_label,
                 "shortLabel": layer_short,
                 "icon": "🗺️",
-                "pixelated": False,
+                "pixelated": True,
                 "syncGroup": layer_id,
                 "bounds": list(full_bounds),
                 **pen_info,
@@ -829,9 +1061,15 @@ def refresh_metadata_only(gen_dir: Path, out_dir: Path) -> dict[str, Any]:
         bounds = tuple(layer["bounds"])
         lid = layer["id"]
         if lid in ("downtown_retro", "downtown_hd"):
-            layer["landmarks"] = _normalize_landmarks(LANDMARKS_CORE, bounds)
+            bw = bounds[2] - bounds[0] + 1
+            bh = bounds[3] - bounds[1] + 1
+            s_scale = 1.0 if max(bw, bh) <= 16 else 0.5
+            layer["landmarks"] = _normalize_landmarks(
+                _build_showcase_landmarks(config, bounds, s_scale), bounds
+            )
             layer["regions"] = []
         elif lid == "macau_full" and config is not None:
+            layer["pixelated"] = True
             layer["landmarks"] = _normalize_landmarks(
                 _build_full_macau_landmarks(config), bounds
             )
