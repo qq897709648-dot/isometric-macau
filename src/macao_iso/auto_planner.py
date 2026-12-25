@@ -71,6 +71,69 @@ CURATED_MACAU_BRIDGE_REPAIR: list[tuple[int, int, list[int], str]] = [
     ),
 ]
 
+# Curated New Urban Zone C (新城 C 区) 32 ha reclamation north of Ocean Gardens, queued at the start of `taipa_cotai`
+CURATED_ZONE_C_RECLAMATION: list[tuple[int, int, list[int], str]] = [
+    (
+        -3,
+        13,
+        [0, 2],
+        "C1 New Urban Zone C (新城C区东端): draw the eastern tapered rocky seawall, coastal promenade & sunlit graded reclaimed landmass of Zone C in (-3,13) immediately north of Taipa shoreline (-3,14) and west of Old Bridge (-2,13), surrounded by uniform RGB(42,113,125) sea",
+    ),
+    (
+        -4,
+        13,
+        [0, 2],
+        "C2 New Urban Zone C (新城C区中东段): seamlessly continue the 32ha reclaimed landmass, neat perimeter rocky seawall, coastal greenway & internal roads in (-4,13) fronting Ocean Gardens shoreline (-4,14), with uniform RGB(42,113,125) sea along the north",
+    ),
+    (
+        -5,
+        13,
+        [0, 2],
+        "C3 New Urban Zone C (新城C区中段): seamlessly continue Zone C reclaimed land, coastal promenade, green park strip & seawall in (-5,13) fronting Ocean Gardens (-5,14), with uniform RGB(42,113,125) sea along the north",
+    ),
+    (
+        -6,
+        13,
+        [0, 2],
+        "C4 New Urban Zone C (新城C区中西段): seamlessly continue Zone C reclaimed land, neat seawall & waterfront greenway in (-6,13) fronting Ocean Gardens towers (-6,14), with uniform RGB(42,113,125) sea along the north",
+    ),
+    (
+        -7,
+        13,
+        [0, 2],
+        "C5 New Urban Zone C (新城C区西端): finish the rounded western seawall tip of Zone C in (-7,13) neatly east of Sai Van Bridge (-8,13), fronting Ocean Gardens west (-7,14), with uniform RGB(42,113,125) sea along the north",
+    ),
+]
+
+_OUTDOOR_VENUE_HINT = (
+    "MODERN 2025-2026 UPDATE — Macau Outdoor Performance Venue (澳门户外表演区, 94,000 m²): "
+    "replace the 2020 construction mud lot with the finished wide polygonal paved concert plaza south of Rua de Ténis, "
+    "featuring a grand outdoor stage canopy & backstage container block on the north side, flat open audience plaza with "
+    "flanking stands, western queue lanes, and landscaped perimeter trees"
+)
+_GLP_HINT = (
+    "MODERN 2025-2026 UPDATE — Grand Lisboa Palace (上葡京综合度假村): "
+    "render the finished ornate ivory-and-gold European neoclassical palace wings and manicured central Baroque courtyard "
+    "garden (REMOVE all 2020 green construction scaffolding nets)"
+)
+_LISBOETA_HINT = (
+    "MODERN 2025-2026 UPDATE — Lisboeta Macau (葡京人综合度假村): "
+    "render the finished retro-Macau resort & H853 Fun Factory plaza cleanly west of the Outdoor Performance Venue and "
+    "east of the East Asian Games Dome (replace 2020 construction site)"
+)
+
+MODERN_COTAI_HINTS: dict[tuple[int, int], str] = {
+    (8, 30): _OUTDOOR_VENUE_HINT,
+    (9, 30): _OUTDOOR_VENUE_HINT,
+    (10, 30): _OUTDOOR_VENUE_HINT,
+    (8, 28): _GLP_HINT,
+    (9, 28): _GLP_HINT,
+    (8, 29): _GLP_HINT,
+    (9, 29): _GLP_HINT,
+    (7, 29): _LISBOETA_HINT,
+    (7, 30): _LISBOETA_HINT,
+}
+
 # Classification priority vs expansion phase order
 CLASSIFY_ORDER: tuple[str, ...] = ("peninsula", "taipa_cotai", "coloane", "bridges")
 PHASE_ORDER: tuple[str, ...] = ("peninsula", "bridges", "taipa_cotai", "coloane", "other")
@@ -104,8 +167,10 @@ def is_precision_quadrant(
     qy: int,
     landmark_pts: list[tuple[float, float, str]] | None = None,
 ) -> bool:
-    """True for downtown/historic core or within 2.5 quadrants of any Tier 1/2 landmark."""
+    """True for downtown/historic core, modern Cotai update zones, or within 2.5 quadrants of any Tier 1/2 landmark."""
     if -8 <= qx <= 6 and -6 <= qy <= 6:
+        return True
+    if (qx, qy) in MODERN_COTAI_HINTS:
         return True
     pts = landmark_pts if landmark_pts is not None else _landmark_quadrant_centers(config)
     cx = qx + 0.5
@@ -128,18 +193,54 @@ def _nearest_landmark_label(
     return None
 
 
-def _undone_bridge_repair_coords(
+def _undone_curated_coords(
+    curated: list[tuple[int, int, list[int], str]],
     existing: set[tuple[int, int]],
     ai_generated: set[tuple[int, int]],
 ) -> set[tuple[int, int]]:
-    """Return curated Macau Bridge repair coords present in DB but not yet AI-generated."""
+    """Return curated repair/reclamation coords present in DB but not yet AI-generated."""
     coords: set[tuple[int, int]] = set()
-    for ox, oy, idx_list, _ in CURATED_MACAU_BRIDGE_REPAIR:
+    for ox, oy, idx_list, _ in curated:
         for i in idx_list:
             c = (ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1])
             if c in existing and c not in ai_generated:
                 coords.add(c)
     return coords
+
+
+def _next_curated_step(
+    curated: list[tuple[int, int, list[int], str]],
+    phase: str,
+    existing: set[tuple[int, int]],
+    ai_generated: set[tuple[int, int]],
+    stats: dict[str, int],
+) -> dict[str, Any] | None:
+    for ox, oy, idx_list, hint in curated:
+        undone = [
+            i
+            for i in idx_list
+            if (ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]) in existing
+            and (ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]) not in ai_generated
+        ]
+        if undone:
+            tcoords = [
+                [ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]]
+                for i in undone
+            ]
+            mode = "curated-1quad" if len(undone) == 1 else "curated-2quad"
+            return {
+                "done": False,
+                "qx": ox,
+                "qy": oy,
+                "targets": ",".join(str(i) for i in undone),
+                "target_indices": undone,
+                "target_coords": tcoords,
+                "phase": phase,
+                "infill_mode": mode,
+                "zone_hint": hint,
+                "stats": stats,
+            }
+    return None
 
 
 def _load_db_state(
@@ -302,8 +403,13 @@ def plan_next_tile(
                 "stats": stats,
             }
 
-    bridge_repair_undone = _undone_bridge_repair_coords(existing, ai_generated)
-    effective_remaining = remaining | bridge_repair_undone
+    bridge_repair_undone = _undone_curated_coords(
+        CURATED_MACAU_BRIDGE_REPAIR, existing, ai_generated
+    )
+    zone_c_undone = _undone_curated_coords(
+        CURATED_ZONE_C_RECLAMATION, existing, ai_generated
+    )
+    effective_remaining = remaining | bridge_repair_undone | zone_c_undone
     if not effective_remaining:
         return {
             "done": True,
@@ -316,31 +422,17 @@ def plan_next_tile(
 
     for phase in PHASE_ORDER:
         if phase == "bridges":
-            for ox, oy, idx_list, hint in CURATED_MACAU_BRIDGE_REPAIR:
-                undone = [
-                    i
-                    for i in idx_list
-                    if (ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]) in existing
-                    and (ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]) not in ai_generated
-                ]
-                if undone:
-                    tcoords = [
-                        [ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]]
-                        for i in undone
-                    ]
-                    mode = "curated-1quad" if len(undone) == 1 else "curated-2quad"
-                    return {
-                        "done": False,
-                        "qx": ox,
-                        "qy": oy,
-                        "targets": ",".join(str(i) for i in undone),
-                        "target_indices": undone,
-                        "target_coords": tcoords,
-                        "phase": "bridges",
-                        "infill_mode": mode,
-                        "zone_hint": hint,
-                        "stats": stats,
-                    }
+            step = _next_curated_step(
+                CURATED_MACAU_BRIDGE_REPAIR, "bridges", existing, ai_generated, stats
+            )
+            if step is not None:
+                return step
+        elif phase == "taipa_cotai":
+            step = _next_curated_step(
+                CURATED_ZONE_C_RECLAMATION, "taipa_cotai", existing, ai_generated, stats
+            )
+            if step is not None:
+                return step
 
         phase_rem = {q for q in remaining if phase_of[q] == phase}
         if not phase_rem:
@@ -411,6 +503,13 @@ def plan_next_tile(
             hint = f"Phase={phase}, mode={mode}"
             if near_lm:
                 hint += f", near {near_lm}"
+            modern_notes: list[str] = []
+            for c in tcoords_t:
+                note = MODERN_COTAI_HINTS.get(c)
+                if note and note not in modern_notes:
+                    modern_notes.append(note)
+            if modern_notes:
+                hint += " | " + " | ".join(modern_notes)
             hint += " (enforce bright unified daylight palette matching generated core & RGB(42,113,125) sea)"
 
             scored.append(
@@ -444,11 +543,21 @@ def get_status_summary(
 ) -> dict[str, Any]:
     """Return detailed DB counts plus remaining quadrants grouped by expansion phase."""
     existing, generated, ai_generated = _load_db_state(conn)
-    bridge_repair_undone = _undone_bridge_repair_coords(existing, ai_generated)
-    remaining = (existing - generated) | bridge_repair_undone
+    bridge_repair_undone = _undone_curated_coords(
+        CURATED_MACAU_BRIDGE_REPAIR, existing, ai_generated
+    )
+    zone_c_undone = _undone_curated_coords(
+        CURATED_ZONE_C_RECLAMATION, existing, ai_generated
+    )
+    remaining = (existing - generated) | bridge_repair_undone | zone_c_undone
     by_phase = {p: 0 for p in PHASE_ORDER}
     for qx, qy in remaining:
-        phase = "bridges" if (qx, qy) in bridge_repair_undone else classify_quadrant_phase(config, qx, qy)
+        if (qx, qy) in bridge_repair_undone:
+            phase = "bridges"
+        elif (qx, qy) in zone_c_undone:
+            phase = "taipa_cotai"
+        else:
+            phase = classify_quadrant_phase(config, qx, qy)
         by_phase[phase] += 1
 
     return {

@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 from macao_iso.auto_planner import (
     CURATED_MACAU_BRIDGE_REPAIR,
     CURATED_W4_W13,
+    CURATED_ZONE_C_RECLAMATION,
     get_status_summary,
     plan_next_tile,
 )
@@ -295,4 +296,55 @@ def test_auto_planner_option_b_macau_bridge_repair_after_peninsula(tmp_path: Pat
         conn.commit()
 
     assert plan_next_tile(conn, SAMPLE_CONFIG)["done"] is True
+    conn.close()
+
+
+def test_auto_planner_zone_c_reclamation_and_modern_cotai_hints(tmp_path: Path):
+    _, conn = init_db(tmp_path, SAMPLE_CONFIG)
+    blob = _png(Image.new("RGB", (64, 64), (80, 120, 130)))
+
+    # Seed Zone C reclamation (qy=13) + Ocean Gardens shore (qy=14)
+    procedural_zone_c = {(-6, 13), (-5, 13), (-4, 13), (-3, 13)}
+    raw_zone_c = {(-7, 13), (-7, 14), (-6, 14), (-5, 14), (-4, 14), (-3, 14)}
+    for qx, qy in procedural_zone_c:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, qy, blob)
+        upsert_quadrant_generation(
+            conn, SAMPLE_CONFIG, qx, qy, blob, notes=PROCEDURAL_WATER_NOTE
+        )
+    for qx, qy in raw_zone_c:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, qy, blob)
+    conn.commit()
+
+    summary = get_status_summary(conn, SAMPLE_CONFIG)
+    assert summary["remaining_by_phase"]["taipa_cotai"] == len(procedural_zone_c) + len(raw_zone_c)
+
+    expected_zone_c = [
+        (-3, 13, "0,2"),
+        (-4, 13, "0,2"),
+        (-5, 13, "0,2"),
+        (-6, 13, "0,2"),
+        (-7, 13, "0,2"),
+    ]
+    assert len(CURATED_ZONE_C_RECLAMATION) == len(expected_zone_c)
+    for exp_qx, exp_qy, exp_targets in expected_zone_c:
+        step = plan_next_tile(conn, SAMPLE_CONFIG)
+        assert step["done"] is False
+        assert step["phase"] == "taipa_cotai"
+        assert (step["qx"], step["qy"], step["targets"]) == (exp_qx, exp_qy, exp_targets)
+        assert step["infill_mode"] == "curated-2quad"
+        for tx, ty in step["target_coords"]:
+            upsert_quadrant_generation(conn, SAMPLE_CONFIG, tx, ty, blob)
+        conn.commit()
+
+    # Seed Outdoor Performance Venue tile (8,30)-(9,31) with 1 AI anchor -> MUST force precision-2quad
+    for qx, qy in [(8, 30), (9, 30), (8, 31), (9, 31)]:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, qy, blob)
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, 8, 31, blob)
+    conn.commit()
+
+    cotai_step = plan_next_tile(conn, SAMPLE_CONFIG)
+    assert cotai_step["done"] is False
+    assert cotai_step["phase"] == "taipa_cotai"
+    assert cotai_step["infill_mode"] == "precision-2quad"
+    assert "澳门户外表演区" in cotai_step["zone_hint"]
     conn.close()

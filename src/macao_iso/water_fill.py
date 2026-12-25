@@ -52,6 +52,12 @@ PROTECTED_COORDS: frozenset[tuple[int, int]] = frozenset(
         (16, 14),
         (16, 15),
         (15, 14),
+        # New Urban Zone C (新城 C 区, 32 ha reclaimed north of Ocean Gardens);
+        # reserved for AI reconstruction during the `taipa_cotai` phase.
+        (-6, 13),
+        (-5, 13),
+        (-4, 13),
+        (-3, 13),
     }
 )
 
