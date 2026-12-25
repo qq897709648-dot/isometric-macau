@@ -191,48 +191,90 @@ def generate_pixel_water_quadrant(
 
 
 def _is_strict_water_rgb(r: int, g: int, b: int) -> bool:
-    return g >= r + 18 and b >= r + 24 and b >= g - 3 and r < 120 and g < 185 and b < 195
+    return g >= r + 15 and b >= r + 20 and b >= g - 5 and r < 125 and g < 190 and b < 200
 
 
 def _is_relaxed_water_rgb(r: int, g: int, b: int) -> bool:
-    return g >= r + 12 and b >= r + 18 and b >= g - 6 and r < 135 and g < 195 and b < 205
+    return g >= r + 10 and b >= r + 16 and b >= g - 8 and r < 140 and g < 200 and b < 210
+
+
+def _pad_replicate(im: Image.Image, pad: int) -> Image.Image:
+    """Replicate edge pixels outward by `pad` px on all 4 sides to prevent filter border artifacts."""
+    w, h = im.size
+    out = Image.new(im.mode, (w + 2 * pad, h + 2 * pad))
+    out.paste(im, (pad, pad))
+    # Top & bottom strips
+    out.paste(im.crop((0, 0, w, 1)).resize((w, pad), Image.Resampling.NEAREST), (pad, 0))
+    out.paste(im.crop((0, h - 1, w, h)).resize((w, pad), Image.Resampling.NEAREST), (pad, h + pad))
+    # Left & right strips (spanning full padded height so corners fill cleanly)
+    out.paste(out.crop((pad, 0, pad + 1, h + 2 * pad)).resize((pad, h + 2 * pad), Image.Resampling.NEAREST), (0, 0))
+    out.paste(
+        out.crop((w + pad - 1, 0, w + pad, h + 2 * pad)).resize((pad, h + 2 * pad), Image.Resampling.NEAREST),
+        (w + pad, 0),
+    )
+    return out
 
 
 def harmonize_water_quadrant(
     img: Image.Image,
     target_rgb: tuple[int, int, int] = TARGET_WATER_RGB,
-    strength: float = 0.95,
+    strength: float = 1.0,
+    detail_keep: float = 0.45,
 ) -> Image.Image:
     """
     Pull low-frequency ocean/lake/river water color drift onto `target_rgb`
-    while preserving ripples, boat wakes, tower reflections, cyan glass facades,
-    trees, and tiny inland swimming pools. Pure Pillow + stdlib (no numpy).
+    with zero quadrant-border frame artifacts, while preserving gentle ripples,
+    boat wakes, tower reflections, cyan glass facades, trees, and tiny pools.
     """
     rgb = img.convert("RGB")
+    w, h = rgb.size
     sz = 128
+
+    # Border-safe morphological local range (MaxFilter(5) - MinFilter(5)) replaces FIND_EDGES
+    # so quadrant edges never spike to 255 and rippled water is never false-rejected.
+    luma = rgb.convert("L")
+    luma_pad = _pad_replicate(luma, 4)
+    hi_range_pad = ImageChops.subtract(
+        luma_pad.filter(ImageFilter.MaxFilter(5)),
+        luma_pad.filter(ImageFilter.MinFilter(5)),
+    )
+    hi_range = hi_range_pad.crop((4, 4, w + 4, h + 4))
+    luma.close()
+    luma_pad.close()
+    hi_range_pad.close()
+
+    k = max(3, (max(w, h) // sz) | 1)
+    kp = k // 2 + 1
+    hr_pad = _pad_replicate(hi_range, kp)
+    hr_pooled = hr_pad.filter(ImageFilter.MaxFilter(k)).crop((kp, kp, w + kp, h + kp))
+    hi_range_px = list(_iter_pixels(hr_pooled.resize((sz, sz), resample=Image.Resampling.NEAREST)))
+    hi_range.close()
+    hr_pad.close()
+    hr_pooled.close()
+
     small = rgb.resize((sz, sz), resample=Image.Resampling.BOX)
-    # Max-pooled full-res edges preserve thin 2px-4px skyscraper window mullions & outlines
-    hi_edge_img = rgb.filter(ImageFilter.FIND_EDGES).convert("L")
-    k = max(3, (max(rgb.size) // sz) | 1)
-    edge_hi = list(_iter_pixels(hi_edge_img.filter(ImageFilter.MaxFilter(k)).resize((sz, sz), resample=Image.Resampling.NEAREST)))
-    hi_edge_img.close()
-    edge_luma = list(_iter_pixels(small.filter(ImageFilter.FIND_EDGES).convert("L")))
     small_px = list(_iter_pixels(small))
 
     n = sz * sz
     raw_bytes = bytearray(n)
     relaxed_mask = bytearray(n)
     for i, (r, g, b) in enumerate(small_px):
-        if _is_relaxed_water_rgb(r, g, b) and edge_hi[i] <= 55:
+        hr = hi_range_px[i]
+        if _is_relaxed_water_rgb(r, g, b) and hr <= 75:
             relaxed_mask[i] = 1
-            if _is_strict_water_rgb(r, g, b) and edge_luma[i] <= 22:
+            if _is_strict_water_rgb(r, g, b) and hr <= 68:
                 raw_bytes[i] = 255
 
-    # Morphological opening strips thin facade bands & isolated high-contrast speckles
+    # Border-replicated morphological opening preserves narrow coastal strips touching tile edges
     raw_img = Image.frombytes("L", (sz, sz), bytes(raw_bytes))
-    opened_px = list(_iter_pixels(raw_img.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))))
+    raw_pad = _pad_replicate(raw_img, 2)
+    opened_img = raw_pad.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3)).crop((2, 2, sz + 2, sz + 2))
+    opened_px = list(_iter_pixels(opened_img))
+    raw_img.close()
+    raw_pad.close()
+    opened_img.close()
 
-    # Connected-component filter: keep large bodies (>=120) or edge-touching slivers (>=35)
+    # Connected-component filter: keep bodies >= 100 px, or edge-touching slivers >= 12 px
     visited = bytearray(n)
     kept_bytes = bytearray(n)
     kept_count = 0
@@ -261,70 +303,92 @@ def harmonize_water_quadrant(
             if y < sz - 1 and opened_px[idx + sz] and not visited[idx + sz]:
                 visited[idx + sz] = 1
                 q.append(idx + sz)
-        if len(comp) >= 120 or (len(comp) >= 35 and touches_edge):
+        if len(comp) >= 100 or (len(comp) >= 12 and touches_edge):
             for idx in comp:
                 kept_bytes[idx] = 255
             kept_count += len(comp)
 
-    if kept_count < 35:
+    if kept_count < 12:
         small.close()
         return rgb
 
-    # Normalized low-frequency water color field (GaussianBlur radius=16, zero land bleed)
+    # Border-padded normalized low-frequency water color field (GaussianBlur radius=10)
     mask_f = Image.frombytes("L", (sz, sz), bytes(kept_bytes))
-    mask_blur_px = list(_iter_pixels(mask_f.filter(ImageFilter.GaussianBlur(radius=16))))
+    pad_b = 20
+    mask_pad = _pad_replicate(mask_f, pad_b)
+    mask_blur_px = list(
+        _iter_pixels(mask_pad.filter(ImageFilter.GaussianBlur(radius=10)).crop((pad_b, pad_b, sz + pad_b, sz + pad_b)))
+    )
+    mask_pad.close()
 
-    blurred_ch: list[Any] = []
+    blurred_ch: list[list[int]] = []
     for ch_idx in range(3):
         ch_masked = bytearray(small_px[i][ch_idx] if kept_bytes[i] else 0 for i in range(n))
         ch_img = Image.frombytes("L", (sz, sz), bytes(ch_masked))
-        blurred_ch.append(list(_iter_pixels(ch_img.filter(ImageFilter.GaussianBlur(radius=16)))))
+        ch_pad = _pad_replicate(ch_img, pad_b)
+        blurred_ch.append(
+            list(_iter_pixels(ch_pad.filter(ImageFilter.GaussianBlur(radius=10)).crop((pad_b, pad_b, sz + pad_b, sz + pad_b))))
+        )
+        ch_img.close()
+        ch_pad.close()
 
-    # Feathered application mask restricted strictly to relaxed water hue pixels
-    dilated_px = list(_iter_pixels(mask_f.filter(ImageFilter.MaxFilter(3))))
+    # Border-padded feathered application mask strictly gated to relaxed water hue pixels
+    m_pad2 = _pad_replicate(mask_f, 2)
+    dilated_px = list(_iter_pixels(m_pad2.filter(ImageFilter.MaxFilter(3)).crop((2, 2, sz + 2, sz + 2))))
+    m_pad2.close()
+    mask_f.close()
+
     app_bytes = bytearray(255 if (dilated_px[i] and relaxed_mask[i]) else 0 for i in range(n))
-    soft_px = list(_iter_pixels(Image.frombytes("L", (sz, sz), bytes(app_bytes)).filter(ImageFilter.GaussianBlur(radius=1.5))))
+    app_img = Image.frombytes("L", (sz, sz), bytes(app_bytes))
+    app_pad = _pad_replicate(app_img, 4)
+    soft_raw = list(
+        _iter_pixels(app_pad.filter(ImageFilter.GaussianBlur(radius=1.5)).crop((4, 4, sz + 4, sz + 4)))
+    )
+    app_img.close()
+    app_pad.close()
 
-    tr, tg, tb = target_rgb
-    pos_buf = bytearray(n * 3)
-    neg_buf = bytearray(n * 3)
+    soft_bytes = bytearray(soft_raw[i] if relaxed_mask[i] else 0 for i in range(n))
+    if strength < 1.0:
+        s_clamped = max(0.0, float(strength))
+        for i in range(n):
+            if soft_bytes[i]:
+                soft_bytes[i] = min(255, int(round(soft_bytes[i] * s_clamped)))
+
+    # Build normalized low-frequency RGB image at 128x128 for C-speed full-res composite
+    l_buf = bytearray(n * 3)
     br, bg, bb = blurred_ch
-
     for i in range(n):
-        if not relaxed_mask[i]:
-            continue
-        sw = soft_px[i]
-        mb = mask_blur_px[i]
-        if sw == 0 or mb == 0:
-            continue
-        weight = strength * (sw / 255.0)
-        inv_mb = 255.0 / mb
-        lr = br[i] * inv_mb
-        lg = bg[i] * inv_mb
-        lb = bb[i] * inv_mb
-        dr = max(-48, min(48, int(round((tr - lr) * weight))))
-        dg = max(-48, min(48, int(round((tg - lg) * weight))))
-        db = max(-48, min(48, int(round((tb - lb) * weight))))
         o = i * 3
-        if dr > 0:
-            pos_buf[o] = dr
-        elif dr < 0:
-            neg_buf[o] = -dr
-        if dg > 0:
-            pos_buf[o + 1] = dg
-        elif dg < 0:
-            neg_buf[o + 1] = -dg
-        if db > 0:
-            pos_buf[o + 2] = db
-        elif db < 0:
-            neg_buf[o + 2] = -db
+        mb = mask_blur_px[i]
+        if relaxed_mask[i] and mb > 0:
+            inv_mb = 255.0 / mb
+            l_buf[o] = max(0, min(255, int(round(br[i] * inv_mb))))
+            l_buf[o + 1] = max(0, min(255, int(round(bg[i] * inv_mb))))
+            l_buf[o + 2] = max(0, min(255, int(round(bb[i] * inv_mb))))
+        else:
+            sr, sg, sb = small_px[i]
+            l_buf[o] = sr
+            l_buf[o + 1] = sg
+            l_buf[o + 2] = sb
 
     small.close()
-    pos_up = Image.frombytes("RGB", (sz, sz), bytes(pos_buf)).resize(rgb.size, resample=Image.Resampling.BILINEAR)
-    neg_up = Image.frombytes("RGB", (sz, sz), bytes(neg_buf)).resize(rgb.size, resample=Image.Resampling.BILINEAR)
-    out = ImageChops.subtract(ImageChops.add(rgb, pos_up), neg_up)
-    pos_up.close()
-    neg_up.close()
+    l_up = Image.frombytes("RGB", (sz, sz), bytes(l_buf)).resize(rgb.size, resample=Image.Resampling.BILINEAR)
+    soft_up = Image.frombytes("L", (sz, sz), bytes(soft_bytes)).resize(rgb.size, resample=Image.Resampling.BILINEAR)
+    t_img = Image.new("RGB", rgb.size, target_rgb)
+
+    dk = max(0.0, min(1.0, float(detail_keep)))
+    lut = [int(round(v * dk)) for v in range(256)] * 3
+    w_pos = ImageChops.subtract(rgb, l_up).point(lut)
+    w_neg = ImageChops.subtract(l_up, rgb).point(lut)
+    harmonized_water = ImageChops.subtract(ImageChops.add(t_img, w_pos), w_neg)
+    out = Image.composite(harmonized_water, rgb, soft_up)
+
+    l_up.close()
+    soft_up.close()
+    t_img.close()
+    w_pos.close()
+    w_neg.close()
+    harmonized_water.close()
     return out
 
 

@@ -87,7 +87,7 @@ function enforceCrispSmoothing() {
 
 function buildTileSource(layer) {
   const tilesBase = layer.dzi.replace(/\.dzi(\?.*)?$/, "_files/");
-  const ver = `${metadata.stats.generated}_${layer.width}x${layer.height}_${layer.pixelated ? "px" : "hd"}`;
+  const ver = `${metadata.export_id || metadata.stats.generated}_${layer.width}x${layer.height}_${layer.pixelated ? "px" : "hd"}`;
   const fmt = layer.format || "webp";
   return {
     width: layer.width,

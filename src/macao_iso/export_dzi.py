@@ -8,6 +8,7 @@ import json
 import math
 import shutil
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -984,6 +985,7 @@ def export_macao_viewer_assets(
 
     metadata: dict[str, Any] = {
         "title": "Isometric Macau",
+        "export_id": str(int(time.time())),
         "stats": stats,
         "retro_params": {
             "pixel_size": pixel_size,
@@ -1046,6 +1048,7 @@ def refresh_metadata_only(gen_dir: Path, out_dir: Path) -> dict[str, Any]:
         raise FileNotFoundError(f"metadata.json not found: {meta_path}")
 
     metadata: dict[str, Any] = json.loads(meta_path.read_text(encoding="utf-8"))
+    metadata["export_id"] = str(int(time.time()))
     config = None
     db_path = gen_dir / "quadrants.db"
     if db_path.exists():

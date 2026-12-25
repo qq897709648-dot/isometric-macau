@@ -223,6 +223,12 @@ def test_harmonize_water_quadrant_unifies_drift_and_preserves_structures():
     for ch, tgt in zip(right_px, (tr, tg, tb)):
         assert abs(ch - tgt) <= 3, f"Right water drift not fixed: {right_px}"
 
+    # Outer border pixels (x=0, x=511, y=0, y=511) must also be harmonized with zero frame artifacts
+    for bx, by in [(0, 64), (511, 400), (64, 0), (450, 511)]:
+        bp = out.getpixel((bx, by))
+        for ch, tgt in zip(bp, (tr, tg, tb)):
+            assert abs(ch - tgt) <= 3, f"Border pixel ({bx},{by}) not harmonized: {bp}"
+
     # Beige building & tiny inland swimming pool remain untouched
     assert out.getpixel((200, 200)) == (210, 190, 165)
     assert out.getpixel((248, 248)) == (65, 165, 175)
