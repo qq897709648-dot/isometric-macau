@@ -16,12 +16,14 @@ from macao_iso.geo import (
     QUADRANT_OFFSETS,
     QUADRANT_SIZE,
     build_infill_template,
+    image_to_png_bytes,
     latlon_to_quadrant,
     load_config,
+    png_bytes_to_image,
     point_in_polygon,
     quadrant_to_tile_center,
 )
-from macao_iso.water_fill import PROCEDURAL_WATER_NOTE
+from macao_iso.water_fill import PROCEDURAL_WATER_NOTE, harmonize_water_quadrant
 
 # Curated westward corridor preserving Macau Tower inside ONE continuous vertical red box (W8)
 CURATED_W4_W13: list[tuple[int, int, list[int], str]] = [
@@ -636,6 +638,7 @@ def export_next_template(
     ox = int(plan["qx"])
     oy = int(plan["qy"])
     target_offsets = [QUADRANT_OFFSETS[i] for i in plan["target_indices"]]
+    target_set = set(target_offsets)
 
     qmap: dict[tuple[int, int], tuple[bytes | None, bytes | None]] = {}
     for dx, dy in QUADRANT_OFFSETS:
@@ -643,7 +646,16 @@ def export_next_template(
             "SELECT render, generation FROM quadrants WHERE quadrant_x = ? AND quadrant_y = ?",
             (ox + dx, oy + dy),
         ).fetchone()
-        qmap[(dx, dy)] = (row["render"], row["generation"]) if row else (None, None)
+        if not row:
+            qmap[(dx, dy)] = (None, None)
+            continue
+        render_bytes, gen_bytes = row["render"], row["generation"]
+        # Harmonize non-target anchor water on export so Gemini never echoes old cross-tile drift
+        if (dx, dy) not in target_set and gen_bytes is not None:
+            gen_bytes = image_to_png_bytes(
+                harmonize_water_quadrant(png_bytes_to_image(gen_bytes))
+            )
+        qmap[(dx, dy)] = (render_bytes, gen_bytes)
 
     img = build_infill_template(
         qmap,

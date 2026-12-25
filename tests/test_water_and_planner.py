@@ -10,6 +10,7 @@ from macao_iso.auto_planner import (
     CURATED_MACAU_BRIDGE_REPAIR,
     CURATED_W4_W13,
     CURATED_ZONE_C_RECLAMATION,
+    export_next_template,
     get_status_summary,
     plan_next_tile,
 )
@@ -522,3 +523,35 @@ def test_seam_ops_export_box_source_render_uses_continuous_render_inside_box(tmp
     # Outside box: preserved stylized generation anchors
     assert tpl.getpixel((512, 100)) == gen_top
     assert tpl.getpixel((512, 900)) == gen_bot
+
+
+def test_export_next_template_harmonizes_anchor_water(tmp_path: Path):
+    _, conn = init_db(tmp_path, SAMPLE_CONFIG)
+    raw_color = (90, 120, 110)
+    raw_blob = _png(Image.new("RGB", (QUADRANT_SIZE, QUADRANT_SIZE), raw_color))
+    tr_blob = _png(Image.new("RGB", (QUADRANT_SIZE, QUADRANT_SIZE), (55, 130, 140)))
+    br_blob = _png(Image.new("RGB", (QUADRANT_SIZE, QUADRANT_SIZE), (38, 95, 112)))
+
+    for dx, dy in QUADRANT_OFFSETS:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, dx, dy, raw_blob)
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, 1, 0, tr_blob)
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, 0, 1, br_blob)
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, 1, 1, br_blob)
+    conn.commit()
+
+    out_path = tmp_path / "next_harm.png"
+    export_next_template(
+        conn,
+        {"qx": 0, "qy": 0, "target_indices": [0]},
+        out_path,
+        border_px=2,
+    )
+    conn.close()
+
+    tpl = Image.open(out_path).convert("RGB")
+    tr, tg, tb = TARGET_WATER_RGB
+    for px in (tpl.getpixel((768, 256)), tpl.getpixel((768, 768))):
+        for ch, tgt in zip(px, (tr, tg, tb)):
+            assert abs(ch - tgt) <= 3, f"Anchor water not harmonized: {px}"
+    # Target (0, 0) center stays raw render untouched
+    assert tpl.getpixel((256, 256)) == raw_color
