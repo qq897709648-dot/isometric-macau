@@ -13,6 +13,11 @@ from macao_iso.auto_planner import (
     get_status_summary,
     plan_next_tile,
 )
+from macao_iso.seam_ops import (
+    export_seam_template,
+    import_seam_repair,
+    parse_box,
+)
 from macao_iso.db import (
     get_detailed_stats,
     get_quadrant,
@@ -348,3 +353,115 @@ def test_auto_planner_zone_c_reclamation_and_modern_cotai_hints(tmp_path: Path):
     assert cotai_step["infill_mode"] == "precision-2quad"
     assert "澳门户外表演区" in cotai_step["zone_hint"]
     conn.close()
+
+
+def test_auto_planner_lcorner_zipper_prevents_blind_ai_seams(tmp_path: Path):
+    _, conn = init_db(tmp_path, SAMPLE_CONFIG)
+    blob = _png(Image.new("RGB", (64, 64), (80, 120, 130)))
+
+    # Real-world L-corner: (-6,-3), (-6,-2), (-6,-1), (-7,-1) already AI-generated;
+    # (-7,-3) and (-7,-2) remain undone.
+    for qx, qy in [(-6, -3), (-6, -2), (-6, -1), (-7, -1)]:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, qy, blob)
+        upsert_quadrant_generation(conn, SAMPLE_CONFIG, qx, qy, blob)
+    for qx, qy in [(-7, -3), (-7, -2)]:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, qy, blob)
+    conn.commit()
+
+    # Must pick (-7,-2) as lcorner-1quad inside (-7,-2) window so (-6,-2) & (-7,-1) are both visible
+    step1 = plan_next_tile(conn, SAMPLE_CONFIG)
+    assert step1["done"] is False
+    assert step1["infill_mode"] == "lcorner-1quad"
+    assert (step1["qx"], step1["qy"]) == (-7, -2)
+    assert step1["target_coords"] == [[-7, -2]]
+
+    # Once (-7,-2) is done, (-7,-3) closes cleanly with zero blind AI edges
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, -7, -2, blob)
+    conn.commit()
+    step2 = plan_next_tile(conn, SAMPLE_CONFIG)
+    assert step2["done"] is False
+    assert step2["target_coords"] == [[-7, -3]]
+    conn.close()
+
+
+def test_seam_ops_half_quadrant_export_and_feathered_import_roundtrip(tmp_path: Path):
+    _, conn = init_db(tmp_path, SAMPLE_CONFIG)
+    orig_colors = {
+        (0, 0): (20, 40, 200),
+        (1, 0): (60, 80, 190),
+        (2, 0): (100, 110, 180),
+        (0, 1): (180, 60, 40),
+        (1, 1): (190, 90, 50),
+        (2, 1): (200, 120, 60),
+    }
+    for (qx, qy), color in orig_colors.items():
+        img = Image.new("RGB", (QUADRANT_SIZE, QUADRANT_SIZE), color)
+        blob = _png(img)
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, qy, blob)
+        upsert_quadrant_generation(conn, SAMPLE_CONFIG, qx, qy, blob)
+    conn.commit()
+    conn.close()
+
+    box = parse_box("128,352,896,672")
+    tpl_path = tmp_path / "seam_tpl.png"
+    info = export_seam_template(
+        gen_dir=tmp_path,
+        origin_qx=0.5,
+        origin_qy=0.0,
+        box=box,
+        out_path=tpl_path,
+        border_px=2,
+    )
+    assert info["affected_quadrants"] == [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]
+    tpl = Image.open(tpl_path).convert("RGB")
+    assert tpl.size == (1024, 1024)
+    # Red border strictly inside box edges
+    assert tpl.getpixel((128, 512)) == (255, 0, 0)
+    assert tpl.getpixel((895, 512)) == (255, 0, 0)
+    assert tpl.getpixel((512, 352)) == (255, 0, 0)
+    assert tpl.getpixel((512, 671)) == (255, 0, 0)
+
+    # Import solid bright green repair with 12px feather
+    green = (10, 220, 30)
+    repair_path = tmp_path / "seam_fix.png"
+    Image.new("RGB", (1024, 1024), green).save(repair_path)
+
+    updated = import_seam_repair(
+        gen_dir=tmp_path,
+        origin_qx=0.5,
+        origin_qy=0.0,
+        box=box,
+        image_path=repair_path,
+        feather_px=12,
+        config_path=None,
+    )
+    assert updated == [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)]
+
+    _, conn = init_db(tmp_path, SAMPLE_CONFIG)
+    try:
+        q00 = Image.open(_png_io(get_quadrant(conn, 0, 0)[1])).convert("RGB")
+        q10 = Image.open(_png_io(get_quadrant(conn, 1, 0)[1])).convert("RGB")
+        q21 = Image.open(_png_io(get_quadrant(conn, 2, 1)[1])).convert("RGB")
+
+        # Deep inside box (seam center across quads): exact green
+        assert q00.getpixel((450, 500)) == green
+        assert q10.getpixel((256, 500)) == green
+        assert q21.getpixel((100, 10)) == green
+
+        # Outside box: 100% bit-for-bit identical to original colors
+        assert q00.getpixel((10, 100)) == orig_colors[(0, 0)]
+        assert q00.getpixel((450, 100)) == orig_colors[(0, 0)]
+        assert q10.getpixel((256, 100)) == orig_colors[(1, 0)]
+        assert q21.getpixel((100, 400)) == orig_colors[(2, 1)]
+
+        # Feather ramp (6px inward from top box edge y=352 in q10): smoothly blended
+        blended = q10.getpixel((256, 357))
+        assert orig_colors[(1, 0)][1] < blended[1] < green[1]
+    finally:
+        conn.close()
+
+
+def _png_io(data: bytes | None):
+    from io import BytesIO
+    assert data is not None
+    return BytesIO(data)

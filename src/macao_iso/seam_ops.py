@@ -1,0 +1,329 @@
+"""Half-quadrant seam-straddle Omni-Infill template exporter and feathered lossless-outside importer."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+from macao_iso.db import get_stored_config, open_db, upsert_quadrant_generation
+from macao_iso.geo import (
+    DEFAULT_BG_COLOR,
+    INFILL_BORDER_COLOR,
+    QUADRANT_SIZE,
+    image_to_png_bytes,
+    load_config,
+    png_bytes_to_image,
+)
+
+CANVAS_SIZE = QUADRANT_SIZE * 2
+
+
+def parse_box(spec: str) -> tuple[int, int, int, int]:
+    """Parse 'x0,y0,x1,y1' into validated pixel coordinates inside [0..CANVAS_SIZE]."""
+    parts = [p.strip() for p in spec.split(",")]
+    if len(parts) != 4:
+        raise ValueError(f"Expected 4 comma-separated integers for box, got: {spec!r}")
+    x0, y0, x1, y1 = (int(p) for p in parts)
+    if not (0 <= x0 < x1 <= CANVAS_SIZE and 0 <= y0 < y1 <= CANVAS_SIZE):
+        raise ValueError(
+            f"Box {(x0, y0, x1, y1)} out of bounds for {CANVAS_SIZE}x{CANVAS_SIZE} canvas"
+        )
+    return (x0, y0, x1, y1)
+
+
+def _origin_to_global_px(origin_qx: float, origin_qy: float) -> tuple[int, int]:
+    gx0 = int(round(origin_qx * QUADRANT_SIZE))
+    gy0 = int(round(origin_qy * QUADRANT_SIZE))
+    return gx0, gy0
+
+
+def _overlapping_quadrants(
+    gx0: int, gy0: int, width: int, height: int
+) -> list[tuple[int, int]]:
+    """Enumerate all integer (qx, qy) quadrants intersecting [gx0..gx0+width) x [gy0..gy0+height)."""
+    qxmin = math.floor(gx0 / QUADRANT_SIZE)
+    qxmax = math.floor((gx0 + width - 1) / QUADRANT_SIZE)
+    qymin = math.floor(gy0 / QUADRANT_SIZE)
+    qymax = math.floor((gy0 + height - 1) / QUADRANT_SIZE)
+    return [
+        (qx, qy)
+        for qy in range(qymin, qymax + 1)
+        for qx in range(qxmin, qxmax + 1)
+    ]
+
+
+def compose_window_from_db(
+    conn: Any,
+    origin_qx: float,
+    origin_qy: float,
+    size: int = CANVAS_SIZE,
+) -> Image.Image:
+    """Stitch an exact size x size RGBA window starting at (origin_qx, origin_qy) from DB."""
+    gx0, gy0 = _origin_to_global_px(origin_qx, origin_qy)
+    canvas = Image.new("RGBA", (size, size), DEFAULT_BG_COLOR)
+
+    for qx, qy in _overlapping_quadrants(gx0, gy0, size, size):
+        row = conn.execute(
+            "SELECT render, generation FROM quadrants WHERE quadrant_x = ? AND quadrant_y = ?",
+            (qx, qy),
+        ).fetchone()
+        if not row:
+            continue
+        blob = row["generation"] if row["generation"] is not None else row["render"]
+        if blob is None:
+            continue
+
+        quad_img = png_bytes_to_image(blob)
+        if quad_img.size != (QUADRANT_SIZE, QUADRANT_SIZE):
+            quad_img = quad_img.resize(
+                (QUADRANT_SIZE, QUADRANT_SIZE), resample=Image.Resampling.LANCZOS
+            )
+
+        qpx0 = qx * QUADRANT_SIZE
+        qpy0 = qy * QUADRANT_SIZE
+        ix0 = max(gx0, qpx0)
+        iy0 = max(gy0, qpy0)
+        ix1 = min(gx0 + size, qpx0 + QUADRANT_SIZE)
+        iy1 = min(gy0 + size, qpy0 + QUADRANT_SIZE)
+        if ix1 <= ix0 or iy1 <= iy0:
+            continue
+
+        crop = quad_img.crop((ix0 - qpx0, iy0 - qpy0, ix1 - qpx0, iy1 - qpy0))
+        canvas.paste(crop, (ix0 - gx0, iy0 - gy0))
+
+    return canvas
+
+
+def build_seam_template(
+    base_img: Image.Image,
+    box: tuple[int, int, int, int],
+    border_px: int = 2,
+) -> Image.Image:
+    """Draw a closed #FF0000 border strictly inside `box` on a copy of `base_img`."""
+    x0, y0, x1, y1 = box
+    out = base_img.convert("RGBA").copy()
+    if border_px > 0:
+        draw = ImageDraw.Draw(out)
+        draw.rectangle([x0, y0, x1 - 1, y0 + border_px - 1], fill=INFILL_BORDER_COLOR)
+        draw.rectangle([x0, y1 - border_px, x1 - 1, y1 - 1], fill=INFILL_BORDER_COLOR)
+        draw.rectangle([x0, y0, x0 + border_px - 1, y1 - 1], fill=INFILL_BORDER_COLOR)
+        draw.rectangle([x1 - border_px, y0, x1 - 1, y1 - 1], fill=INFILL_BORDER_COLOR)
+    return out
+
+
+def build_feathered_box_mask(
+    size: int,
+    box: tuple[int, int, int, int],
+    feather_px: int = 12,
+) -> Image.Image:
+    """
+    Create an 'L' mask: 0 outside `box`, 255 deep inside, linear ramp across `feather_px`
+    inward from every internal edge while keeping flush canvas edges at 255.
+    """
+    x0, y0, x1, y1 = box
+    f = max(0, int(feather_px))
+    ramp_left = x0 > 0 and f > 0
+    ramp_right = x1 < size and f > 0
+    ramp_top = y0 > 0 and f > 0
+    ramp_bottom = y1 < size and f > 0
+
+    buf = bytearray(size * size)
+    row_w = bytearray(x1 - x0)
+
+    # Precompute horizontal weights once
+    for i, x in enumerate(range(x0, x1)):
+        w = 1.0
+        if ramp_left:
+            d = x - x0
+            if d < f:
+                w = min(w, (d + 1) / float(f + 1))
+        if ramp_right:
+            d = (x1 - 1) - x
+            if d < f:
+                w = min(w, (d + 1) / float(f + 1))
+        row_w[i] = int(round(w * 255.0))
+
+    for y in range(y0, y1):
+        wy = 1.0
+        if ramp_top:
+            d = y - y0
+            if d < f:
+                wy = min(wy, (d + 1) / float(f + 1))
+        if ramp_bottom:
+            d = (y1 - 1) - y
+            if d < f:
+                wy = min(wy, (d + 1) / float(f + 1))
+
+        base_idx = y * size + x0
+        if wy >= 1.0:
+            buf[base_idx : base_idx + (x1 - x0)] = row_w
+        else:
+            for i, wx in enumerate(row_w):
+                buf[base_idx + i] = int(round(wx * wy))
+
+    return Image.frombytes("L", (size, size), bytes(buf))
+
+
+def export_seam_template(
+    gen_dir: Path,
+    origin_qx: float,
+    origin_qy: float,
+    box: tuple[int, int, int, int],
+    out_path: Path,
+    border_px: int = 2,
+) -> dict[str, Any]:
+    """Export a 1024x1024 seam-straddle red-box template from DB."""
+    gx0, gy0 = _origin_to_global_px(origin_qx, origin_qy)
+    x0, y0, x1, y1 = box
+    conn = open_db(gen_dir)
+    try:
+        base_img = compose_window_from_db(conn, origin_qx, origin_qy, size=CANVAS_SIZE)
+    finally:
+        conn.close()
+
+    tpl = build_seam_template(base_img, box=box, border_px=border_px)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tpl.save(out_path, format="PNG")
+
+    affected = _overlapping_quadrants(gx0 + x0, gy0 + y0, x1 - x0, y1 - y0)
+    return {
+        "origin_qx": origin_qx,
+        "origin_qy": origin_qy,
+        "box": list(box),
+        "border_px": border_px,
+        "affected_quadrants": [list(c) for c in affected],
+        "template_path": str(out_path.resolve()),
+    }
+
+
+def import_seam_repair(
+    gen_dir: Path,
+    origin_qx: float,
+    origin_qy: float,
+    box: tuple[int, int, int, int],
+    image_path: Path,
+    feather_px: int = 12,
+    config_path: Path | None = None,
+) -> list[tuple[int, int]]:
+    """
+    Composite a repaired 1024x1024 seam image into DB using a feathered box mask so
+    pixels outside `box` remain bit-for-bit identical to original quadrant generations.
+    """
+    if not image_path.exists():
+        raise FileNotFoundError(f"Repair image not found: {image_path}")
+
+    gen_img = Image.open(image_path).convert("RGBA")
+    if gen_img.size != (CANVAS_SIZE, CANVAS_SIZE):
+        gen_img = gen_img.resize((CANVAS_SIZE, CANVAS_SIZE), resample=Image.Resampling.LANCZOS)
+
+    gx0, gy0 = _origin_to_global_px(origin_qx, origin_qy)
+    x0, y0, x1, y1 = box
+    mask = build_feathered_box_mask(CANVAS_SIZE, box=box, feather_px=feather_px)
+    affected = _overlapping_quadrants(gx0 + x0, gy0 + y0, x1 - x0, y1 - y0)
+
+    conn = open_db(gen_dir)
+    updated: list[tuple[int, int]] = []
+    try:
+        config = get_stored_config(conn) or load_config(config_path or Path("macao_config.json"))
+        base_img = compose_window_from_db(conn, origin_qx, origin_qy, size=CANVAS_SIZE)
+        merged = Image.composite(gen_img, base_img, mask)
+
+        for qx, qy in affected:
+            row = conn.execute(
+                "SELECT render, generation FROM quadrants WHERE quadrant_x = ? AND quadrant_y = ?",
+                (qx, qy),
+            ).fetchone()
+            if not row:
+                continue
+            orig_blob = row["generation"] if row["generation"] is not None else row["render"]
+            if orig_blob is None:
+                continue
+
+            q_img = png_bytes_to_image(orig_blob)
+            if q_img.size != (QUADRANT_SIZE, QUADRANT_SIZE):
+                q_img = q_img.resize(
+                    (QUADRANT_SIZE, QUADRANT_SIZE), resample=Image.Resampling.LANCZOS
+                )
+
+            qpx0 = qx * QUADRANT_SIZE
+            qpy0 = qy * QUADRANT_SIZE
+            ix0 = max(gx0 + x0, qpx0)
+            iy0 = max(gy0 + y0, qpy0)
+            ix1 = min(gx0 + x1, qpx0 + QUADRANT_SIZE)
+            iy1 = min(gy0 + y1, qpy0 + QUADRANT_SIZE)
+            if ix1 <= ix0 or iy1 <= iy0:
+                continue
+
+            patch = merged.crop((ix0 - gx0, iy0 - gy0, ix1 - gx0, iy1 - gy0))
+            q_img.paste(patch, (ix0 - qpx0, iy0 - qpy0))
+            upsert_quadrant_generation(
+                conn,
+                config,
+                qx,
+                qy,
+                image_to_png_bytes(q_img),
+                notes=None,
+            )
+            updated.append((qx, qy))
+
+        conn.commit()
+    finally:
+        conn.close()
+
+    return updated
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="半格偏移骑缝修补模板导出与羽化无损写回工具。")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_exp = sub.add_parser("export", help="导出 1024×1024 骑缝红框模板")
+    p_exp.add_argument("--gen-dir", type=Path, default=Path("generations/macao"))
+    p_exp.add_argument("--origin-qx", type=float, required=True)
+    p_exp.add_argument("--origin-qy", type=float, required=True)
+    p_exp.add_argument("--box", type=str, required=True, help="x0,y0,x1,y1 inside 1024x1024")
+    p_exp.add_argument("--out", type=Path, required=True)
+    p_exp.add_argument("--border-px", type=int, default=2)
+
+    p_imp = sub.add_parser("import", help="羽化融合并无损写回红框内像素至 quadrants.db")
+    p_imp.add_argument("--gen-dir", type=Path, default=Path("generations/macao"))
+    p_imp.add_argument("--origin-qx", type=float, required=True)
+    p_imp.add_argument("--origin-qy", type=float, required=True)
+    p_imp.add_argument("--box", type=str, required=True, help="x0,y0,x1,y1 inside 1024x1024")
+    p_imp.add_argument("--image", type=Path, required=True)
+    p_imp.add_argument("--feather-px", type=int, default=12)
+    p_imp.add_argument("--config", type=Path, default=None)
+
+    args = parser.parse_args()
+    box = parse_box(args.box)
+
+    if args.command == "export":
+        info = export_seam_template(
+            gen_dir=args.gen_dir,
+            origin_qx=args.origin_qx,
+            origin_qy=args.origin_qy,
+            box=box,
+            out_path=args.out,
+            border_px=args.border_px,
+        )
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+    else:
+        updated = import_seam_repair(
+            gen_dir=args.gen_dir,
+            origin_qx=args.origin_qx,
+            origin_qy=args.origin_qy,
+            box=box,
+            image_path=args.image,
+            feather_px=args.feather_px,
+            config_path=args.config,
+        )
+        print(f"✅ 已羽化写回 {len(updated)} 个象限: {updated}")
+
+
+if __name__ == "__main__":
+    main()

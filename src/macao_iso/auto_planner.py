@@ -279,6 +279,36 @@ def _ortho_neighbor_count(
     return len(seen)
 
 
+def _blind_ai_edges(
+    tcoords: list[tuple[int, int]],
+    tile_cell_set: set[tuple[int, int]],
+    ai_generated: set[tuple[int, int]],
+) -> int:
+    """Count target edges touching an AI-generated quadrant outside the 2x2 template."""
+    count = 0
+    for x, y in tcoords:
+        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+            if (nx, ny) not in tile_cell_set and (nx, ny) in ai_generated:
+                count += 1
+    return count
+
+
+def _has_dual_axis_ai_anchor(
+    coord: tuple[int, int],
+    tile_cell_set: set[tuple[int, int]],
+    ai_generated: set[tuple[int, int]],
+) -> bool:
+    """True when `coord` touches both a horizontal and a vertical AI neighbor inside the tile."""
+    x, y = coord
+    has_horiz = any(
+        n in tile_cell_set and n in ai_generated for n in ((x - 1, y), (x + 1, y))
+    )
+    has_vert = any(
+        n in tile_cell_set and n in ai_generated for n in ((x, y - 1), (x, y + 1))
+    )
+    return has_horiz and has_vert
+
+
 def _min_manhattan_dist(
     coords: list[tuple[int, int]],
     targets: set[tuple[int, int]],
@@ -286,6 +316,69 @@ def _min_manhattan_dist(
     if not targets:
         return min(abs(x) + abs(y) for x, y in coords)
     return min(abs(x - tx) + abs(y - ty) for x, y in coords for tx, ty in targets)
+
+
+def _enumerate_target_subsets(
+    cells: list[tuple[int, int]],
+    in_db_rem: list[int],
+    in_db_gen: list[int],
+    phase_rem: set[tuple[int, int]],
+    config: dict[str, Any],
+    landmark_pts: list[tuple[float, float, str]],
+    ai_generated: set[tuple[int, int]],
+) -> list[tuple[list[int], str]]:
+    """Enumerate valid contiguous target subsets inside a 2x2 tile, incl. L-corner zippers."""
+    if not in_db_rem:
+        return []
+    rem_set = set(in_db_rem)
+    tile_cell_set = set(cells)
+    any_precision = any(
+        is_precision_quadrant(config, cells[i][0], cells[i][1], landmark_pts)
+        for i in in_db_rem
+    )
+    subsets: list[tuple[list[int], str]] = []
+    seen_keys: set[tuple[int, ...]] = set()
+
+    def _add(indices: list[int], mode: str) -> None:
+        key = tuple(sorted(indices))
+        if key not in seen_keys:
+            seen_keys.add(key)
+            subsets.append((list(key), mode))
+
+    # (a) L-corner 1-quad zipper: dual-axis AI neighbors both visible inside this 2x2 tile
+    for i in in_db_rem:
+        c = cells[i]
+        if c in phase_rem and _has_dual_axis_ai_anchor(c, tile_cell_set, ai_generated):
+            _add([i], "lcorner-1quad")
+
+    # (b) Fast 3-quad L-infill in non-precision open areas with 1 anchor inside the 2x2 box
+    if not any_precision and len(in_db_rem) == 3 and len(in_db_gen) == 1:
+        tcoords = [cells[i] for i in in_db_rem]
+        if any(c in phase_rem for c in tcoords):
+            _add(in_db_rem, "fast-3quad-L")
+
+    # (c) Single undone cell cleanup
+    if len(in_db_rem) == 1 and cells[in_db_rem[0]] in phase_rem:
+        _add([in_db_rem[0]], "cleanup-1quad")
+
+    # (d) Connected 2-quad pairs
+    for p0, p1 in CONNECTED_PAIRS:
+        if p0 in rem_set and p1 in rem_set:
+            tcoords = [cells[p0], cells[p1]]
+            if not any(c in phase_rem for c in tcoords):
+                continue
+            pair_prec = any(
+                is_precision_quadrant(config, c[0], c[1], landmark_pts) for c in tcoords
+            )
+            _add([p0, p1], "precision-2quad" if pair_prec else "fast-2quad")
+
+    # (e) Fallback single cells (e.g., diagonal remaining cells)
+    if not subsets:
+        for i in in_db_rem:
+            if cells[i] in phase_rem:
+                _add([i], "cleanup-1quad")
+
+    return subsets
 
 
 def _choose_target_subset(
@@ -299,67 +392,30 @@ def _choose_target_subset(
     ai_generated: set[tuple[int, int]],
     generated: set[tuple[int, int]],
 ) -> tuple[list[int], str] | None:
-    """Pick the cleanest contiguous target subset inside a 2x2 candidate tile."""
-    if not in_db_rem:
-        return None
-    rem_set = set(in_db_rem)
-    any_precision = any(
-        is_precision_quadrant(config, cells[i][0], cells[i][1], landmark_pts)
-        for i in in_db_rem
+    """Thin wrapper returning the top enumerated subset (preferring zero blind AI edges)."""
+    subsets = _enumerate_target_subsets(
+        cells=cells,
+        in_db_rem=in_db_rem,
+        in_db_gen=in_db_gen,
+        phase_rem=phase_rem,
+        config=config,
+        landmark_pts=landmark_pts,
+        ai_generated=ai_generated,
     )
-    has_gen_anchor = len(in_db_gen) >= 1
-
-    # Fast 3-quad L-infill in non-precision open areas with 1 anchor inside the 2x2 box
-    if not any_precision and len(in_db_rem) == 3 and len(in_db_gen) == 1:
-        tcoords = [cells[i] for i in in_db_rem]
-        if any(c in phase_rem for c in tcoords):
-            return sorted(in_db_rem), "fast-3quad-L"
-
-    # Single undone cell cleanup
-    if len(in_db_rem) == 1:
-        if cells[in_db_rem[0]] in phase_rem:
-            return in_db_rem, "cleanup-1quad"
+    if not subsets:
         return None
-
-    # Prefer connected 2-quad pairs
-    pair_candidates: list[tuple[tuple[int, ...], list[int]]] = []
-    for p0, p1 in CONNECTED_PAIRS:
-        if p0 in rem_set and p1 in rem_set:
-            tcoords = [cells[p0], cells[p1]]
-            if not any(c in phase_rem for c in tcoords):
-                continue
-            adj_ai = _ortho_neighbor_count(tcoords, ai_generated)
-            adj_gen = _ortho_neighbor_count(tcoords, generated)
-            in_phase = sum(1 for c in tcoords if c in phase_rem)
-            # Only require intra-tile anchor when available; global scorer handles preference
-            pair_score = (
-                1 if (adj_ai > 0 or len(in_db_ai) > 0) else 0,
-                1 if (adj_gen > 0 or has_gen_anchor) else 0,
-                in_phase,
-                adj_ai,
-                adj_gen,
-            )
-            pair_candidates.append((pair_score, [p0, p1]))
-
-    if pair_candidates:
-        pair_candidates.sort(key=lambda item: item[0], reverse=True)
-        best_pair = pair_candidates[0][1]
-        mode = "precision-2quad" if any_precision else "fast-2quad"
-        return sorted(best_pair), mode
-
-    # Fallback: single cell inside phase_rem (e.g., diagonal remaining cells)
-    single_candidates: list[tuple[tuple[int, ...], int]] = []
-    for i in in_db_rem:
-        c = cells[i]
-        if c not in phase_rem:
-            continue
-        adj_ai = _ortho_neighbor_count([c], ai_generated)
-        adj_gen = _ortho_neighbor_count([c], generated)
-        single_candidates.append(((adj_ai, adj_gen, -i), i))
-    if single_candidates:
-        single_candidates.sort(key=lambda item: item[0], reverse=True)
-        return [single_candidates[0][1]], "cleanup-1quad"
-    return None
+    tile_cell_set = set(cells)
+    subsets.sort(
+        key=lambda item: (
+            -_blind_ai_edges([cells[i] for i in item[0]], tile_cell_set, ai_generated),
+            1 if item[1] == "lcorner-1quad" else 0,
+            len(item[0]),
+            _ortho_neighbor_count([cells[i] for i in item[0]], ai_generated),
+            _ortho_neighbor_count([cells[i] for i in item[0]], generated),
+        ),
+        reverse=True,
+    )
+    return subsets[0]
 
 
 def plan_next_tile(
@@ -446,89 +502,92 @@ def plan_next_tile(
         scored: list[tuple[tuple[int, ...], dict[str, Any]]] = []
         for ox, oy in candidate_origins:
             cells = [(ox + dx, oy + dy) for dx, dy in QUADRANT_OFFSETS]
+            tile_cell_set = set(cells)
             in_db_rem = [i for i, c in enumerate(cells) if c in remaining]
             in_db_ai = [i for i, c in enumerate(cells) if c in ai_generated]
             in_db_gen = [i for i, c in enumerate(cells) if c in generated]
 
-            picked = _choose_target_subset(
+            subsets = _enumerate_target_subsets(
                 cells=cells,
                 in_db_rem=in_db_rem,
-                in_db_ai=in_db_ai,
                 in_db_gen=in_db_gen,
                 phase_rem=phase_rem,
                 config=config,
                 landmark_pts=landmark_pts,
                 ai_generated=ai_generated,
-                generated=generated,
             )
-            if picked is None:
+            if not subsets:
                 continue
-            target_indices, mode = picked
-            tcoords_t = [cells[i] for i in target_indices]
 
             has_ai_anchor = 1 if len(in_db_ai) >= 1 else 0
             has_gen_anchor = 1 if len(in_db_gen) >= 1 else 0
-            adj_ai = _ortho_neighbor_count(tcoords_t, ai_generated)
-            adj_gen = _ortho_neighbor_count(tcoords_t, generated)
-            in_phase_count = sum(1 for c in tcoords_t if c in phase_rem)
-            any_precision = any(
-                is_precision_quadrant(config, c[0], c[1], landmark_pts)
-                for c in tcoords_t
-            )
-            desired_match = 1 if (
-                (not any_precision and len(target_indices) == 3)
-                or (any_precision and len(target_indices) == 2)
-            ) else 0
-            # Negative distances so higher tuple wins
-            neg_dist_ai = -_min_manhattan_dist(tcoords_t, ai_generated)
-            neg_dist_origin = -min(abs(c[0]) + abs(c[1]) for c in tcoords_t)
-
-            # Anchor tier: prefer intra-tile AI anchor, then intra-tile any-gen anchor, then nearest AI
             anchor_tier = 2 if has_ai_anchor else (1 if has_gen_anchor else 0)
-            score = (
-                anchor_tier,
-                1 if (len(in_db_ai) > 0 or adj_ai > 0) else 0,
-                desired_match,
-                len(target_indices),
-                len(in_db_gen) + adj_ai,
-                adj_gen,
-                in_phase_count,
-                neg_dist_ai if anchor_tier == 0 else 0,
-                neg_dist_origin,
-                -oy,
-                -ox,
-            )
 
-            near_lm = _nearest_landmark_label(tcoords_t[0][0], tcoords_t[0][1], landmark_pts)
-            hint = f"Phase={phase}, mode={mode}"
-            if near_lm:
-                hint += f", near {near_lm}"
-            modern_notes: list[str] = []
-            for c in tcoords_t:
-                note = MODERN_COTAI_HINTS.get(c)
-                if note and note not in modern_notes:
-                    modern_notes.append(note)
-            if modern_notes:
-                hint += " | " + " | ".join(modern_notes)
-            hint += " (enforce bright unified daylight palette matching generated core & RGB(42,113,125) sea)"
-
-            scored.append(
-                (
-                    score,
-                    {
-                        "done": False,
-                        "qx": ox,
-                        "qy": oy,
-                        "targets": ",".join(str(i) for i in target_indices),
-                        "target_indices": target_indices,
-                        "target_coords": [[c[0], c[1]] for c in tcoords_t],
-                        "phase": phase,
-                        "infill_mode": mode,
-                        "zone_hint": hint,
-                        "stats": stats,
-                    },
+            for target_indices, mode in subsets:
+                tcoords_t = [cells[i] for i in target_indices]
+                blind_edges = _blind_ai_edges(tcoords_t, tile_cell_set, ai_generated)
+                is_lcorner_zipper = 1 if mode == "lcorner-1quad" else 0
+                adj_ai = _ortho_neighbor_count(tcoords_t, ai_generated)
+                adj_gen = _ortho_neighbor_count(tcoords_t, generated)
+                in_phase_count = sum(1 for c in tcoords_t if c in phase_rem)
+                any_precision = any(
+                    is_precision_quadrant(config, c[0], c[1], landmark_pts)
+                    for c in tcoords_t
                 )
-            )
+                desired_match = 1 if (
+                    (not any_precision and len(target_indices) == 3)
+                    or (any_precision and len(target_indices) == 2)
+                ) else 0
+                neg_dist_ai = -_min_manhattan_dist(tcoords_t, ai_generated)
+                neg_dist_origin = -min(abs(c[0]) + abs(c[1]) for c in tcoords_t)
+
+                # Prefer intra-tile AI anchor, ZERO blind AI edges, and L-corner zipper closure
+                score = (
+                    anchor_tier,
+                    -blind_edges,
+                    is_lcorner_zipper,
+                    1 if (len(in_db_ai) > 0 or adj_ai > 0) else 0,
+                    desired_match,
+                    len(target_indices),
+                    len(in_db_gen) + adj_ai,
+                    adj_gen,
+                    in_phase_count,
+                    neg_dist_ai if anchor_tier == 0 else 0,
+                    neg_dist_origin,
+                    -oy,
+                    -ox,
+                )
+
+                near_lm = _nearest_landmark_label(tcoords_t[0][0], tcoords_t[0][1], landmark_pts)
+                hint = f"Phase={phase}, mode={mode}"
+                if near_lm:
+                    hint += f", near {near_lm}"
+                modern_notes: list[str] = []
+                for c in tcoords_t:
+                    note = MODERN_COTAI_HINTS.get(c)
+                    if note and note not in modern_notes:
+                        modern_notes.append(note)
+                if modern_notes:
+                    hint += " | " + " | ".join(modern_notes)
+                hint += " (enforce bright unified daylight palette matching generated core & RGB(42,113,125) sea)"
+
+                scored.append(
+                    (
+                        score,
+                        {
+                            "done": False,
+                            "qx": ox,
+                            "qy": oy,
+                            "targets": ",".join(str(i) for i in target_indices),
+                            "target_indices": target_indices,
+                            "target_coords": [[c[0], c[1]] for c in tcoords_t],
+                            "phase": phase,
+                            "infill_mode": mode,
+                            "zone_hint": hint,
+                            "stats": stats,
+                        },
+                    )
+                )
 
         if scored:
             scored.sort(key=lambda item: item[0], reverse=True)
