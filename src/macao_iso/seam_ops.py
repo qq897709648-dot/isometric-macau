@@ -99,6 +99,145 @@ def compose_window_from_db(
     return canvas
 
 
+def preblend_seam_in_box(
+    base_img: Image.Image,
+    box: tuple[int, int, int, int],
+    seam_axis: str = "none",
+    sample_px: int = 36,
+    max_shift: float = 28.0,
+) -> Image.Image:
+    """
+    Smooth low-frequency cross-seam brightness/color cliffs strictly inside `box`
+    before handing the template to Gemini so the model does not echo the old step.
+    """
+    if seam_axis == "none":
+        return base_img
+    if seam_axis not in ("vertical", "horizontal"):
+        raise ValueError(f"Unsupported seam_axis: {seam_axis!r}")
+
+    out = base_img.convert("RGBA").copy()
+    x0, y0, x1, y1 = box
+    px = out.load()
+
+    def _clamp_u8(v: float) -> int:
+        if v < 0.0:
+            return 0
+        if v > 255.0:
+            return 255
+        return int(round(v))
+
+    def _clamp_shift(v: float) -> float:
+        return -max_shift if v < -max_shift else (max_shift if v > max_shift else v)
+
+    smooth_r = 24
+    if seam_axis == "vertical":
+        cx = (x0 + x1) // 2
+        if cx <= x0 or cx >= x1:
+            return out
+        raw_d: list[tuple[float, float, float]] = []
+        for y in range(y0, y1):
+            lx0 = max(x0, cx - sample_px)
+            rx1 = min(x1, cx + sample_px)
+            lc = max(1, cx - lx0)
+            rc = max(1, rx1 - cx)
+            lr = lg = lb = rr = rg = rb = 0.0
+            for x in range(lx0, cx):
+                r, g, b, _ = px[x, y]
+                lr += r
+                lg += g
+                lb += b
+            for x in range(cx, rx1):
+                r, g, b, _ = px[x, y]
+                rr += r
+                rg += g
+                rb += b
+            raw_d.append((rr / rc - lr / lc, rg / rc - lg / lc, rb / rc - lb / lc))
+
+        h = y1 - y0
+        l_span = max(1, cx - x0)
+        r_span = max(1, (x1 - 1) - cx)
+        for i in range(h):
+            s0 = max(0, i - smooth_r)
+            s1 = min(h, i + smooth_r + 1)
+            cnt = s1 - s0
+            dr = _clamp_shift(sum(raw_d[k][0] for k in range(s0, s1)) / cnt)
+            dg = _clamp_shift(sum(raw_d[k][1] for k in range(s0, s1)) / cnt)
+            db = _clamp_shift(sum(raw_d[k][2] for k in range(s0, s1)) / cnt)
+            y = y0 + i
+            for x in range(x0, cx):
+                t = 0.5 * ((x - x0) / l_span)
+                r, g, b, a = px[x, y]
+                px[x, y] = (
+                    _clamp_u8(r + t * dr),
+                    _clamp_u8(g + t * dg),
+                    _clamp_u8(b + t * db),
+                    a,
+                )
+            for x in range(cx, x1):
+                t = 0.5 * (((x1 - 1) - x) / r_span)
+                r, g, b, a = px[x, y]
+                px[x, y] = (
+                    _clamp_u8(r - t * dr),
+                    _clamp_u8(g - t * dg),
+                    _clamp_u8(b - t * db),
+                    a,
+                )
+    else:
+        cy = (y0 + y1) // 2
+        if cy <= y0 or cy >= y1:
+            return out
+        raw_d = []
+        for x in range(x0, x1):
+            ty0 = max(y0, cy - sample_px)
+            by1 = min(y1, cy + sample_px)
+            tc = max(1, cy - ty0)
+            bc = max(1, by1 - cy)
+            tr = tg = tb = br = bg = bb = 0.0
+            for y in range(ty0, cy):
+                r, g, b, _ = px[x, y]
+                tr += r
+                tg += g
+                tb += b
+            for y in range(cy, by1):
+                r, g, b, _ = px[x, y]
+                br += r
+                bg += g
+                bb += b
+            raw_d.append((br / bc - tr / tc, bg / bc - tg / tc, bb / bc - tb / tc))
+
+        w = x1 - x0
+        t_span = max(1, cy - y0)
+        b_span = max(1, (y1 - 1) - cy)
+        for i in range(w):
+            s0 = max(0, i - smooth_r)
+            s1 = min(w, i + smooth_r + 1)
+            cnt = s1 - s0
+            dr = _clamp_shift(sum(raw_d[k][0] for k in range(s0, s1)) / cnt)
+            dg = _clamp_shift(sum(raw_d[k][1] for k in range(s0, s1)) / cnt)
+            db = _clamp_shift(sum(raw_d[k][2] for k in range(s0, s1)) / cnt)
+            x = x0 + i
+            for y in range(y0, cy):
+                t = 0.5 * ((y - y0) / t_span)
+                r, g, b, a = px[x, y]
+                px[x, y] = (
+                    _clamp_u8(r + t * dr),
+                    _clamp_u8(g + t * dg),
+                    _clamp_u8(b + t * db),
+                    a,
+                )
+            for y in range(cy, y1):
+                t = 0.5 * (((y1 - 1) - y) / b_span)
+                r, g, b, a = px[x, y]
+                px[x, y] = (
+                    _clamp_u8(r - t * dr),
+                    _clamp_u8(g - t * dg),
+                    _clamp_u8(b - t * db),
+                    a,
+                )
+
+    return out
+
+
 def build_seam_template(
     base_img: Image.Image,
     box: tuple[int, int, int, int],
@@ -176,6 +315,7 @@ def export_seam_template(
     box: tuple[int, int, int, int],
     out_path: Path,
     border_px: int = 2,
+    preblend_seam: str = "none",
 ) -> dict[str, Any]:
     """Export a 1024x1024 seam-straddle red-box template from DB."""
     gx0, gy0 = _origin_to_global_px(origin_qx, origin_qy)
@@ -186,7 +326,8 @@ def export_seam_template(
     finally:
         conn.close()
 
-    tpl = build_seam_template(base_img, box=box, border_px=border_px)
+    prepped = preblend_seam_in_box(base_img, box=box, seam_axis=preblend_seam)
+    tpl = build_seam_template(prepped, box=box, border_px=border_px)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tpl.save(out_path, format="PNG")
 
@@ -196,6 +337,7 @@ def export_seam_template(
         "origin_qy": origin_qy,
         "box": list(box),
         "border_px": border_px,
+        "preblend_seam": preblend_seam,
         "affected_quadrants": [list(c) for c in affected],
         "template_path": str(out_path.resolve()),
     }
@@ -289,6 +431,12 @@ def main() -> None:
     p_exp.add_argument("--box", type=str, required=True, help="x0,y0,x1,y1 inside 1024x1024")
     p_exp.add_argument("--out", type=Path, required=True)
     p_exp.add_argument("--border-px", type=int, default=2)
+    p_exp.add_argument(
+        "--preblend-seam",
+        choices=("none", "vertical", "horizontal"),
+        default="none",
+        help="Export-time cross-seam brightness equalizer strictly inside box",
+    )
 
     p_imp = sub.add_parser("import", help="羽化融合并无损写回红框内像素至 quadrants.db")
     p_imp.add_argument("--gen-dir", type=Path, default=Path("generations/macao"))
@@ -310,6 +458,7 @@ def main() -> None:
             box=box,
             out_path=args.out,
             border_px=args.border_px,
+            preblend_seam=args.preblend_seam,
         )
         print(json.dumps(info, ensure_ascii=False, indent=2))
     else:

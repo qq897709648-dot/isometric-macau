@@ -17,6 +17,7 @@ from macao_iso.seam_ops import (
     export_seam_template,
     import_seam_repair,
     parse_box,
+    preblend_seam_in_box,
 )
 from macao_iso.db import (
     get_detailed_stats,
@@ -465,3 +466,22 @@ def _png_io(data: bytes | None):
     from io import BytesIO
     assert data is not None
     return BytesIO(data)
+
+
+def test_seam_ops_preblend_vertical_removes_brightness_cliff():
+    img = Image.new("RGB", (1024, 1024), (100, 130, 70))
+    ImageDraw.Draw(img).rectangle([512, 0, 1023, 1023], fill=(130, 156, 94))
+
+    out = preblend_seam_in_box(img, (320, 0, 704, 1024), seam_axis="vertical").convert("RGB")
+    left_seam = out.getpixel((511, 500))
+    right_seam = out.getpixel((512, 500))
+    for lc, rc in zip(left_seam, right_seam):
+        assert abs(lc - rc) <= 2, f"Vertical brightness cliff remained: {left_seam} vs {right_seam}"
+
+    # Outer box anchors & outside pixels remain seamless with original colors
+    for ch, orig in zip(out.getpixel((320, 500)), (100, 130, 70)):
+        assert abs(ch - orig) <= 1
+    for ch, orig in zip(out.getpixel((703, 500)), (130, 156, 94)):
+        assert abs(ch - orig) <= 1
+    assert out.getpixel((100, 500)) == (100, 130, 70)
+    assert out.getpixel((900, 500)) == (130, 156, 94)
