@@ -18,10 +18,12 @@ from macao_iso.db import (
 from macao_iso.geo import QUADRANT_OFFSETS, QUADRANT_SIZE, image_to_png_bytes
 from macao_iso.water_fill import (
     PROCEDURAL_WATER_NOTE,
+    TARGET_WATER_RGB,
     WATER_PALETTE,
     clear_procedural_water,
     detect_pure_water_quadrants,
     generate_pixel_water_quadrant,
+    harmonize_water_quadrant,
     is_pure_water_render,
 )
 
@@ -195,3 +197,35 @@ def test_auto_planner_curated_order_modes_and_done(tmp_path: Path):
     conn.commit()
     assert plan_next_tile(conn, SAMPLE_CONFIG)["done"] is True
     conn.close()
+
+
+def test_harmonize_water_quadrant_unifies_drift_and_preserves_structures():
+    tile = Image.new("RGB", (512, 512), (38, 93, 114))  # Drifted dark Inner Harbour water
+    draw = ImageDraw.Draw(tile)
+    # Right half: drifted bright Sai Van water
+    draw.rectangle([256, 0, 511, 511], fill=(63, 137, 145))
+    # Warm beige building block containing a tiny 16x16 inland turquoise swimming pool
+    draw.rectangle([180, 180, 320, 320], fill=(210, 190, 165))
+    draw.rectangle([240, 240, 255, 255], fill=(65, 165, 175))
+    # High-edge cyan glass skyscraper window grid (must remain untouched)
+    for y in range(20, 100, 4):
+        draw.rectangle([380, y, 440, y + 1], fill=(45, 130, 145))
+        draw.rectangle([380, y + 2, 440, y + 3], fill=(15, 35, 45))
+
+    out = harmonize_water_quadrant(tile, target_rgb=TARGET_WATER_RGB, strength=0.95)
+    assert out.size == (512, 512)
+
+    tr, tg, tb = TARGET_WATER_RGB
+    left_px = out.getpixel((64, 64))
+    right_px = out.getpixel((450, 400))
+    for ch, tgt in zip(left_px, (tr, tg, tb)):
+        assert abs(ch - tgt) <= 3, f"Left water drift not fixed: {left_px}"
+    for ch, tgt in zip(right_px, (tr, tg, tb)):
+        assert abs(ch - tgt) <= 3, f"Right water drift not fixed: {right_px}"
+
+    # Beige building & tiny inland swimming pool remain untouched
+    assert out.getpixel((200, 200)) == (210, 190, 165)
+    assert out.getpixel((248, 248)) == (65, 165, 175)
+    # High-edge cyan glass skyscraper mullions remain untouched
+    assert out.getpixel((410, 24)) == (45, 130, 145)
+    assert out.getpixel((410, 26)) == (15, 35, 45)

@@ -22,16 +22,13 @@ from macao_iso.db import (
 )
 from macao_iso.geo import QUADRANT_SIZE, latlon_to_quadrant, load_config, png_bytes_to_image
 from macao_iso.pixel_postprocess import build_shared_retro_palette, pixelize_retro
+from macao_iso.water_fill import (
+    PROCEDURAL_WATER_NOTE,
+    WATER_PALETTE,
+    harmonize_water_quadrant,
+)
 
 DOWNTOWN_BOUNDS = (-1, -3, 2, 2)  # Fallback core bounds if no AI quadrants exist yet
-PROCEDURAL_WATER_NOTE = "procedural_water"
-_WATER_SWATCHES: tuple[tuple[int, int, int], ...] = (
-    (34, 98, 112),
-    (42, 113, 125),
-    (49, 122, 134),
-    (62, 136, 147),
-    (88, 160, 169),
-)
 
 # Landmark coordinates expressed in continuous quadrant space (qx, qy)
 LANDMARKS_CORE: list[dict[str, Any]] = [
@@ -293,11 +290,14 @@ def build_shared_retro_palette_from_db(
     images: list[Image.Image] = []
     try:
         for r in sampled_rows:
-            images.append(png_bytes_to_image(r["generation"]).convert("RGB"))
+            raw_im = png_bytes_to_image(r["generation"]).convert("RGB")
+            harm_im = harmonize_water_quadrant(raw_im)
+            raw_im.close()
+            images.append(harm_im)
         return build_shared_retro_palette(
             images,
             max_colors=max_colors,
-            extra_colors=list(_WATER_SWATCHES),
+            extra_colors=list(WATER_PALETTE),
             sharpen=True,
         )
     finally:
@@ -575,6 +575,10 @@ def _prepare_quadrant_image(
 
     is_proc_water = is_gen and (notes == PROCEDURAL_WATER_NOTE)
     q_img = png_bytes_to_image(blob).convert("RGB")
+    if is_gen and not is_proc_water:
+        q_harm = harmonize_water_quadrant(q_img)
+        q_img.close()
+        q_img = q_harm
     if retro_generated and is_gen:
         if is_proc_water:
             if q_img.size != (cell_px, cell_px):

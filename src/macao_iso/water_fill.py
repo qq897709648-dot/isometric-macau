@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import sqlite3
+from collections import deque
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageFilter, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 from macao_iso.db import (
     get_detailed_stats,
@@ -48,13 +48,14 @@ PROTECTED_COORDS: frozenset[tuple[int, int]] = frozenset(
     }
 )
 
-# Palette anchored to sampled real AI pixel-art water from (-2,1), (-2,2), (-3,2) (~RGB 42, 113, 124)
+# Canonical ocean/lake base RGB anchored to sampled AI pixel-art water (~RGB 42, 113, 125)
+TARGET_WATER_RGB: tuple[int, int, int] = (42, 113, 125)
 WATER_PALETTE: tuple[tuple[int, int, int], ...] = (
-    (34, 98, 112),   # 0: deep trough
-    (42, 113, 125),  # 1: base ocean
-    (49, 122, 134),  # 2: mid-light turquoise
-    (62, 136, 147),  # 3: crisp 2:1 isometric diagonal ripple crest
-    (88, 160, 169),  # 4: sparse sun glint dot
+    (40, 110, 122),  # 0: subtle micro-trough (-2,-3,-3)
+    (42, 113, 125),  # 1: canonical calm ocean base
+    (44, 116, 128),  # 2: subtle micro-lift (+2,+3,+3)
+    (55, 129, 140),  # 3: crisp 2px horizontal shimmer fleck
+    (78, 152, 162),  # 4: sparse sunlit glint dot
 )
 
 # Classic 4x4 ordered Bayer matrix (0..15)
@@ -136,8 +137,8 @@ def generate_pixel_water_quadrant(
     gx0 = qx * grid_w
     gy0 = qy * grid_w
 
-    # Non-axis-aligned, wide calm-harbour swells (prevents plaid/checkerboard tiling)
-    # and hash-jittered short horizontal 2:1 shimmer flecks (prevents diagonal rain streaks).
+    # Blob-free calm ocean: micro-dithered +/-3 RGB variation around TARGET_WATER_RGB
+    # plus hash-jittered short horizontal 2px shimmer flecks (zero macro oval patterns).
     pal_bytes = tuple(bytes(c) for c in WATER_PALETTE)
     buf = bytearray(grid_w * grid_w * 3)
     pos = 0
@@ -149,16 +150,15 @@ def generate_pixel_water_quadrant(
 
         for x in range(grid_w):
             gx = gx0 + x
-            # Ultra-wide, whisper-subtle calm harbour drift (no polka-dots when zoomed out)
-            u1 = gx * 0.0028 + gy * 0.0043
-            u2 = gx * -0.0039 + gy * 0.0019 + 1.7
-            swell = 0.60 * math.sin(u1) + 0.40 * math.sin(u2)
+            # Deterministic fine-scale hash ripple in [-1, 1] (zero large repeating ovals)
+            micro_h = _hash2(gx >> 2, gy >> 1)
+            micro = ((micro_h & 15) / 15.0) * 2.0 - 1.0
             dither = (bayer_row[gx & 3] / 16.0) - 0.5
-            v = swell + dither * 0.28
+            v = micro * 0.45 + dither * 0.55
 
-            if v < -0.78:
+            if v < -0.52:
                 idx = 0
-            elif v < 0.72:
+            elif v < 0.52:
                 idx = 1
             else:
                 idx = 2
@@ -188,6 +188,144 @@ def generate_pixel_water_quadrant(
     if pixel_size > 1:
         low = low.resize((size, size), resample=Image.Resampling.NEAREST)
     return low.convert("RGBA")
+
+
+def _is_strict_water_rgb(r: int, g: int, b: int) -> bool:
+    return g >= r + 18 and b >= r + 24 and b >= g - 3 and r < 120 and g < 185 and b < 195
+
+
+def _is_relaxed_water_rgb(r: int, g: int, b: int) -> bool:
+    return g >= r + 12 and b >= r + 18 and b >= g - 6 and r < 135 and g < 195 and b < 205
+
+
+def harmonize_water_quadrant(
+    img: Image.Image,
+    target_rgb: tuple[int, int, int] = TARGET_WATER_RGB,
+    strength: float = 0.95,
+) -> Image.Image:
+    """
+    Pull low-frequency ocean/lake/river water color drift onto `target_rgb`
+    while preserving ripples, boat wakes, tower reflections, cyan glass facades,
+    trees, and tiny inland swimming pools. Pure Pillow + stdlib (no numpy).
+    """
+    rgb = img.convert("RGB")
+    sz = 128
+    small = rgb.resize((sz, sz), resample=Image.Resampling.BOX)
+    # Max-pooled full-res edges preserve thin 2px-4px skyscraper window mullions & outlines
+    hi_edge_img = rgb.filter(ImageFilter.FIND_EDGES).convert("L")
+    k = max(3, (max(rgb.size) // sz) | 1)
+    edge_hi = list(_iter_pixels(hi_edge_img.filter(ImageFilter.MaxFilter(k)).resize((sz, sz), resample=Image.Resampling.NEAREST)))
+    hi_edge_img.close()
+    edge_luma = list(_iter_pixels(small.filter(ImageFilter.FIND_EDGES).convert("L")))
+    small_px = list(_iter_pixels(small))
+
+    n = sz * sz
+    raw_bytes = bytearray(n)
+    relaxed_mask = bytearray(n)
+    for i, (r, g, b) in enumerate(small_px):
+        if _is_relaxed_water_rgb(r, g, b) and edge_hi[i] <= 55:
+            relaxed_mask[i] = 1
+            if _is_strict_water_rgb(r, g, b) and edge_luma[i] <= 22:
+                raw_bytes[i] = 255
+
+    # Morphological opening strips thin facade bands & isolated high-contrast speckles
+    raw_img = Image.frombytes("L", (sz, sz), bytes(raw_bytes))
+    opened_px = list(_iter_pixels(raw_img.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))))
+
+    # Connected-component filter: keep large bodies (>=120) or edge-touching slivers (>=35)
+    visited = bytearray(n)
+    kept_bytes = bytearray(n)
+    kept_count = 0
+    for start in range(n):
+        if not opened_px[start] or visited[start]:
+            continue
+        q: deque[int] = deque([start])
+        visited[start] = 1
+        comp: list[int] = []
+        touches_edge = False
+        while q:
+            idx = q.popleft()
+            comp.append(idx)
+            y, x = divmod(idx, sz)
+            if x == 0 or y == 0 or x == sz - 1 or y == sz - 1:
+                touches_edge = True
+            if x > 0 and opened_px[idx - 1] and not visited[idx - 1]:
+                visited[idx - 1] = 1
+                q.append(idx - 1)
+            if x < sz - 1 and opened_px[idx + 1] and not visited[idx + 1]:
+                visited[idx + 1] = 1
+                q.append(idx + 1)
+            if y > 0 and opened_px[idx - sz] and not visited[idx - sz]:
+                visited[idx - sz] = 1
+                q.append(idx - sz)
+            if y < sz - 1 and opened_px[idx + sz] and not visited[idx + sz]:
+                visited[idx + sz] = 1
+                q.append(idx + sz)
+        if len(comp) >= 120 or (len(comp) >= 35 and touches_edge):
+            for idx in comp:
+                kept_bytes[idx] = 255
+            kept_count += len(comp)
+
+    if kept_count < 35:
+        small.close()
+        return rgb
+
+    # Normalized low-frequency water color field (GaussianBlur radius=16, zero land bleed)
+    mask_f = Image.frombytes("L", (sz, sz), bytes(kept_bytes))
+    mask_blur_px = list(_iter_pixels(mask_f.filter(ImageFilter.GaussianBlur(radius=16))))
+
+    blurred_ch: list[Any] = []
+    for ch_idx in range(3):
+        ch_masked = bytearray(small_px[i][ch_idx] if kept_bytes[i] else 0 for i in range(n))
+        ch_img = Image.frombytes("L", (sz, sz), bytes(ch_masked))
+        blurred_ch.append(list(_iter_pixels(ch_img.filter(ImageFilter.GaussianBlur(radius=16)))))
+
+    # Feathered application mask restricted strictly to relaxed water hue pixels
+    dilated_px = list(_iter_pixels(mask_f.filter(ImageFilter.MaxFilter(3))))
+    app_bytes = bytearray(255 if (dilated_px[i] and relaxed_mask[i]) else 0 for i in range(n))
+    soft_px = list(_iter_pixels(Image.frombytes("L", (sz, sz), bytes(app_bytes)).filter(ImageFilter.GaussianBlur(radius=1.5))))
+
+    tr, tg, tb = target_rgb
+    pos_buf = bytearray(n * 3)
+    neg_buf = bytearray(n * 3)
+    br, bg, bb = blurred_ch
+
+    for i in range(n):
+        if not relaxed_mask[i]:
+            continue
+        sw = soft_px[i]
+        mb = mask_blur_px[i]
+        if sw == 0 or mb == 0:
+            continue
+        weight = strength * (sw / 255.0)
+        inv_mb = 255.0 / mb
+        lr = br[i] * inv_mb
+        lg = bg[i] * inv_mb
+        lb = bb[i] * inv_mb
+        dr = max(-48, min(48, int(round((tr - lr) * weight))))
+        dg = max(-48, min(48, int(round((tg - lg) * weight))))
+        db = max(-48, min(48, int(round((tb - lb) * weight))))
+        o = i * 3
+        if dr > 0:
+            pos_buf[o] = dr
+        elif dr < 0:
+            neg_buf[o] = -dr
+        if dg > 0:
+            pos_buf[o + 1] = dg
+        elif dg < 0:
+            neg_buf[o + 1] = -dg
+        if db > 0:
+            pos_buf[o + 2] = db
+        elif db < 0:
+            neg_buf[o + 2] = -db
+
+    small.close()
+    pos_up = Image.frombytes("RGB", (sz, sz), bytes(pos_buf)).resize(rgb.size, resample=Image.Resampling.BILINEAR)
+    neg_up = Image.frombytes("RGB", (sz, sz), bytes(neg_buf)).resize(rgb.size, resample=Image.Resampling.BILINEAR)
+    out = ImageChops.subtract(ImageChops.add(rgb, pos_up), neg_up)
+    pos_up.close()
+    neg_up.close()
+    return out
 
 
 def detect_pure_water_quadrants(
