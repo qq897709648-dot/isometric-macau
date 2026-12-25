@@ -1,4 +1,4 @@
-name: Deploy Isometric Macau Viewer to GitHub Pages
+name: Deploy Zhen · Isometric Macau Viewer to GitHub Pages
 
 on:
   push:

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "macao-iso"
 version = "0.1.0"
-description = "Isometric Macau Peninsula MVP pipeline: single-session 3D batch capture, SQLite quadrant DB, and Omni-Infill Quadrant Studio."
+description = "Zhen · Isometric Macau pipeline: single-session 3D batch capture, SQLite quadrant DB, and Omni-Infill Quadrant Studio."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

@@ -83,7 +83,7 @@ def _render_studio_html() -> str:
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Isometric Macau — 象限拼图工作台</title>
+<title>Zhen · Isometric Macau — 象限拼图工作台</title>
 <style>
   :root {
     --bg: #0e1015;
@@ -181,7 +181,7 @@ def _render_studio_html() -> str:
   </div>
   <aside id="sidebar">
     <div>
-      <h1>Isometric Macau Studio</h1>
+      <h1>Zhen · Isometric Macau Studio</h1>
       <div class="sub">象限拼图 · 红框续画 · 写回预览</div>
     </div>
 
@@ -553,7 +553,7 @@ loadInfo(true);
 
 
 def create_app(gen_dir: Path, config_path: Path | None = None) -> FastAPI:
-    app = FastAPI(title="Isometric Macau Quadrant Studio")
+    app = FastAPI(title="Zhen · Isometric Macau Quadrant Studio")
 
     def _get_config(conn) -> dict[str, Any]:
         cfg = get_stored_config(conn)
@@ -758,7 +758,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=5174, help="监听端口（默认: 5174）")
     args = parser.parse_args()
 
-    print(f"🗺️ 启动 Isometric Macau 象限工作台: http://{args.host}:{args.port}/")
+    print(f"🗺️ 启动 Zhen · Isometric Macau 象限工作台: http://{args.host}:{args.port}/")
     app = create_app(gen_dir=args.gen_dir, config_path=args.config)
     uvicorn.run(app, host=args.host, port=args.port)
 

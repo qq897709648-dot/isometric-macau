@@ -984,7 +984,7 @@ def export_macao_viewer_assets(
         pen_regions = []
 
     metadata: dict[str, Any] = {
-        "title": "Isometric Macau",
+        "title": "Zhen · Isometric Macau",
         "export_id": str(int(time.time())),
         "stats": stats,
         "retro_params": {
