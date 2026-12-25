@@ -62,8 +62,11 @@ def compose_window_from_db(
     origin_qx: float,
     origin_qy: float,
     size: int = CANVAS_SIZE,
+    layer: str = "generation",
 ) -> Image.Image:
     """Stitch an exact size x size RGBA window starting at (origin_qx, origin_qy) from DB."""
+    if layer not in ("generation", "render"):
+        raise ValueError(f"Unsupported layer: {layer!r}")
     gx0, gy0 = _origin_to_global_px(origin_qx, origin_qy)
     canvas = Image.new("RGBA", (size, size), DEFAULT_BG_COLOR)
 
@@ -74,7 +77,10 @@ def compose_window_from_db(
         ).fetchone()
         if not row:
             continue
-        blob = row["generation"] if row["generation"] is not None else row["render"]
+        if layer == "render":
+            blob = row["render"] if row["render"] is not None else row["generation"]
+        else:
+            blob = row["generation"] if row["generation"] is not None else row["render"]
         if blob is None:
             continue
 
@@ -316,17 +322,29 @@ def export_seam_template(
     out_path: Path,
     border_px: int = 2,
     preblend_seam: str = "none",
+    box_source: str = "generation",
 ) -> dict[str, Any]:
     """Export a 1024x1024 seam-straddle red-box template from DB."""
+    if box_source not in ("generation", "render"):
+        raise ValueError(f"Unsupported box_source: {box_source!r}")
     gx0, gy0 = _origin_to_global_px(origin_qx, origin_qy)
     x0, y0, x1, y1 = box
     conn = open_db(gen_dir)
     try:
-        base_img = compose_window_from_db(conn, origin_qx, origin_qy, size=CANVAS_SIZE)
+        base_img = compose_window_from_db(
+            conn, origin_qx, origin_qy, size=CANVAS_SIZE, layer="generation"
+        )
+        if box_source == "render":
+            render_img = compose_window_from_db(
+                conn, origin_qx, origin_qy, size=CANVAS_SIZE, layer="render"
+            )
+            prepped = base_img.copy()
+            prepped.paste(render_img.crop(box), (x0, y0))
+        else:
+            prepped = preblend_seam_in_box(base_img, box=box, seam_axis=preblend_seam)
     finally:
         conn.close()
 
-    prepped = preblend_seam_in_box(base_img, box=box, seam_axis=preblend_seam)
     tpl = build_seam_template(prepped, box=box, border_px=border_px)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tpl.save(out_path, format="PNG")
@@ -338,6 +356,7 @@ def export_seam_template(
         "box": list(box),
         "border_px": border_px,
         "preblend_seam": preblend_seam,
+        "box_source": box_source,
         "affected_quadrants": [list(c) for c in affected],
         "template_path": str(out_path.resolve()),
     }
@@ -437,6 +456,12 @@ def main() -> None:
         default="none",
         help="Export-time cross-seam brightness equalizer strictly inside box",
     )
+    p_exp.add_argument(
+        "--box-source",
+        choices=("generation", "render"),
+        default="generation",
+        help="Fill inside red box with stylized `generation` or continuous raw 3D `render`",
+    )
 
     p_imp = sub.add_parser("import", help="羽化融合并无损写回红框内像素至 quadrants.db")
     p_imp.add_argument("--gen-dir", type=Path, default=Path("generations/macao"))
@@ -459,6 +484,7 @@ def main() -> None:
             out_path=args.out,
             border_px=args.border_px,
             preblend_seam=args.preblend_seam,
+            box_source=args.box_source,
         )
         print(json.dumps(info, ensure_ascii=False, indent=2))
     else:

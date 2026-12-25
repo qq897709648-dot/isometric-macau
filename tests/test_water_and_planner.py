@@ -485,3 +485,40 @@ def test_seam_ops_preblend_vertical_removes_brightness_cliff():
         assert abs(ch - orig) <= 1
     assert out.getpixel((100, 500)) == (100, 130, 70)
     assert out.getpixel((900, 500)) == (130, 156, 94)
+
+
+def test_seam_ops_export_box_source_render_uses_continuous_render_inside_box(tmp_path: Path):
+    _, conn = init_db(tmp_path, SAMPLE_CONFIG)
+    render_color = (90, 120, 110)
+    gen_top = (20, 40, 200)
+    gen_bot = (200, 60, 40)
+    render_blob = _png(Image.new("RGB", (QUADRANT_SIZE, QUADRANT_SIZE), render_color))
+    top_blob = _png(Image.new("RGB", (QUADRANT_SIZE, QUADRANT_SIZE), gen_top))
+    bot_blob = _png(Image.new("RGB", (QUADRANT_SIZE, QUADRANT_SIZE), gen_bot))
+
+    for qx in (0, 1):
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, 0, render_blob)
+        upsert_quadrant_generation(conn, SAMPLE_CONFIG, qx, 0, top_blob)
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, 1, render_blob)
+        upsert_quadrant_generation(conn, SAMPLE_CONFIG, qx, 1, bot_blob)
+    conn.commit()
+    conn.close()
+
+    tpl_path = tmp_path / "seam_render_box.png"
+    info = export_seam_template(
+        gen_dir=tmp_path,
+        origin_qx=0.0,
+        origin_qy=0.0,
+        box=(128, 352, 896, 672),
+        out_path=tpl_path,
+        border_px=2,
+        box_source="render",
+    )
+    assert info["box_source"] == "render"
+    tpl = Image.open(tpl_path).convert("RGB")
+    # Inside box: continuous raw render color on both sides of y=512 (zero seam)
+    assert tpl.getpixel((512, 500)) == render_color
+    assert tpl.getpixel((512, 520)) == render_color
+    # Outside box: preserved stylized generation anchors
+    assert tpl.getpixel((512, 100)) == gen_top
+    assert tpl.getpixel((512, 900)) == gen_bot
