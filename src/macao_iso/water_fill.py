@@ -45,6 +45,13 @@ PROTECTED_COORDS: frozenset[tuple[int, int]] = frozenset(
         (-7, 2),
         (-8, 1),
         (-8, 2),
+        # Macau Bridge (澳氹第四条跨海大桥) southern span missing in pre-2024 Google imagery seam;
+        # reserved for AI reconstruction during the `bridges` phase (Option B).
+        (16, 12),
+        (16, 13),
+        (16, 14),
+        (16, 15),
+        (15, 14),
     }
 )
 

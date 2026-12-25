@@ -37,6 +37,40 @@ CURATED_W4_W13: list[tuple[int, int, list[int], str]] = [
     (-8, 1, [0, 2], "W13: A-Ma Temple (妈阁庙) & Barra waterfront (enforce bright unified daylight palette)"),
 ]
 
+# Curated Macau Bridge (澳门大桥) southern span repair queued at the start of the `bridges` phase (Option B)
+CURATED_MACAU_BRIDGE_REPAIR: list[tuple[int, int, list[int], str]] = [
+    (
+        16,
+        11,
+        [1, 3],
+        "B1 Macau Bridge (澳门大桥): stylize northern main truss span (17,11)-(17,12) and restore the faded deck cleanly to the left edge of (17,12) over RGB(42,113,125) sea",
+    ),
+    (
+        16,
+        12,
+        [0, 2],
+        "B2 Macau Bridge (澳门大桥) missing south span: continue the 8-lane highway viaduct straight diagonally SW from stylized (17,12) across (16,12)-(16,13) with crisp concrete piers & shadow over RGB(42,113,125) sea",
+    ),
+    (
+        15,
+        13,
+        [2, 3],
+        "B3 Macau Bridge (澳门大桥) missing south span: continue the 8-lane highway viaduct straight diagonally SW from stylized (16,13) across (16,14)-(15,14) over RGB(42,113,125) sea",
+    ),
+    (
+        15,
+        14,
+        [2, 3],
+        "B4 Macau Bridge (澳门大桥) south approach: continue the 8-lane highway viaduct straight diagonally SW from stylized (15,14)-(16,14) across (15,15)-(16,15) toward the Zone E1 / Pac On headland over RGB(42,113,125) sea",
+    ),
+    (
+        15,
+        15,
+        [2, 3],
+        "B5 Macau Bridge (澳门大桥) Pac On landing: connect the viaduct smoothly from stylized (15,15) onto the Zone E1 / Pac On green headland & approach road in (15,16)-(16,16) over RGB(42,113,125) sea",
+    ),
+]
+
 # Classification priority vs expansion phase order
 CLASSIFY_ORDER: tuple[str, ...] = ("peninsula", "taipa_cotai", "coloane", "bridges")
 PHASE_ORDER: tuple[str, ...] = ("peninsula", "bridges", "taipa_cotai", "coloane", "other")
@@ -92,6 +126,20 @@ def _nearest_landmark_label(
     if best is not None and best[0] <= 3.0:
         return best[1]
     return None
+
+
+def _undone_bridge_repair_coords(
+    existing: set[tuple[int, int]],
+    ai_generated: set[tuple[int, int]],
+) -> set[tuple[int, int]]:
+    """Return curated Macau Bridge repair coords present in DB but not yet AI-generated."""
+    coords: set[tuple[int, int]] = set()
+    for ox, oy, idx_list, _ in CURATED_MACAU_BRIDGE_REPAIR:
+        for i in idx_list:
+            c = (ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1])
+            if c in existing and c not in ai_generated:
+                coords.add(c)
+    return coords
 
 
 def _load_db_state(
@@ -254,7 +302,9 @@ def plan_next_tile(
                 "stats": stats,
             }
 
-    if not remaining:
+    bridge_repair_undone = _undone_bridge_repair_coords(existing, ai_generated)
+    effective_remaining = remaining | bridge_repair_undone
+    if not effective_remaining:
         return {
             "done": True,
             "stats": stats,
@@ -265,6 +315,33 @@ def plan_next_tile(
     }
 
     for phase in PHASE_ORDER:
+        if phase == "bridges":
+            for ox, oy, idx_list, hint in CURATED_MACAU_BRIDGE_REPAIR:
+                undone = [
+                    i
+                    for i in idx_list
+                    if (ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]) in existing
+                    and (ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]) not in ai_generated
+                ]
+                if undone:
+                    tcoords = [
+                        [ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]]
+                        for i in undone
+                    ]
+                    mode = "curated-1quad" if len(undone) == 1 else "curated-2quad"
+                    return {
+                        "done": False,
+                        "qx": ox,
+                        "qy": oy,
+                        "targets": ",".join(str(i) for i in undone),
+                        "target_indices": undone,
+                        "target_coords": tcoords,
+                        "phase": "bridges",
+                        "infill_mode": mode,
+                        "zone_hint": hint,
+                        "stats": stats,
+                    }
+
         phase_rem = {q for q in remaining if phase_of[q] == phase}
         if not phase_rem:
             continue
@@ -366,11 +443,13 @@ def get_status_summary(
     config: dict[str, Any],
 ) -> dict[str, Any]:
     """Return detailed DB counts plus remaining quadrants grouped by expansion phase."""
-    existing, generated, _ = _load_db_state(conn)
-    remaining = existing - generated
+    existing, generated, ai_generated = _load_db_state(conn)
+    bridge_repair_undone = _undone_bridge_repair_coords(existing, ai_generated)
+    remaining = (existing - generated) | bridge_repair_undone
     by_phase = {p: 0 for p in PHASE_ORDER}
     for qx, qy in remaining:
-        by_phase[classify_quadrant_phase(config, qx, qy)] += 1
+        phase = "bridges" if (qx, qy) in bridge_repair_undone else classify_quadrant_phase(config, qx, qy)
+        by_phase[phase] += 1
 
     return {
         **get_detailed_stats(conn),

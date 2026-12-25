@@ -6,7 +6,12 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from macao_iso.auto_planner import CURATED_W4_W13, plan_next_tile
+from macao_iso.auto_planner import (
+    CURATED_MACAU_BRIDGE_REPAIR,
+    CURATED_W4_W13,
+    get_status_summary,
+    plan_next_tile,
+)
 from macao_iso.db import (
     get_detailed_stats,
     get_quadrant,
@@ -235,3 +240,59 @@ def test_harmonize_water_quadrant_unifies_drift_and_preserves_structures():
     # High-edge cyan glass skyscraper mullions remain untouched
     assert out.getpixel((410, 24)) == (45, 130, 145)
     assert out.getpixel((410, 26)) == (15, 35, 45)
+
+
+def test_auto_planner_option_b_macau_bridge_repair_after_peninsula(tmp_path: Path):
+    _, conn = init_db(tmp_path, SAMPLE_CONFIG)
+    blob = _png(Image.new("RGB", (64, 64), (80, 120, 130)))
+
+    # Seed one undone peninsula cell (0, 0) plus all curated Macau Bridge repair coords
+    upsert_quadrant_render(conn, SAMPLE_CONFIG, 0, 0, blob)
+
+    procedural_gap = {(16, 12), (16, 13), (16, 14), (16, 15), (15, 14)}
+    raw_bridge = {(17, 11), (17, 12), (15, 15), (15, 16), (16, 16)}
+    for qx, qy in procedural_gap:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, qy, blob)
+        upsert_quadrant_generation(
+            conn, SAMPLE_CONFIG, qx, qy, blob, notes=PROCEDURAL_WATER_NOTE
+        )
+    for qx, qy in raw_bridge:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, qy, blob)
+    conn.commit()
+
+    summary = get_status_summary(conn, SAMPLE_CONFIG)
+    assert summary["remaining_by_phase"]["peninsula"] == 1
+    assert summary["remaining_by_phase"]["bridges"] == len(procedural_gap) + len(raw_bridge)
+    assert summary["remaining"] == 1 + len(procedural_gap) + len(raw_bridge)
+
+    # Option B: peninsula MUST finish before Macau Bridge repair starts
+    first = plan_next_tile(conn, SAMPLE_CONFIG)
+    assert first["done"] is False
+    assert first["phase"] == "peninsula"
+    assert [0, 0] in first["target_coords"]
+
+    # Once peninsula is done, B1 -> B2 -> B3 -> B4 -> B5 must execute in exact order,
+    # overriding procedural_water on B2/B3/B4
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, 0, 0, blob)
+    conn.commit()
+
+    expected = [
+        (16, 11, "1,3"),
+        (16, 12, "0,2"),
+        (15, 13, "2,3"),
+        (15, 14, "2,3"),
+        (15, 15, "2,3"),
+    ]
+    assert len(CURATED_MACAU_BRIDGE_REPAIR) == len(expected)
+    for exp_qx, exp_qy, exp_targets in expected:
+        step = plan_next_tile(conn, SAMPLE_CONFIG)
+        assert step["done"] is False
+        assert step["phase"] == "bridges"
+        assert (step["qx"], step["qy"], step["targets"]) == (exp_qx, exp_qy, exp_targets)
+        assert step["infill_mode"] == "curated-2quad"
+        for tx, ty in step["target_coords"]:
+            upsert_quadrant_generation(conn, SAMPLE_CONFIG, tx, ty, blob)
+        conn.commit()
+
+    assert plan_next_tile(conn, SAMPLE_CONFIG)["done"] is True
+    conn.close()
