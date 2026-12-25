@@ -85,6 +85,23 @@ function enforceCrispSmoothing() {
   }
 }
 
+function buildTileSource(layer) {
+  const tilesBase = layer.dzi.replace(/\.dzi(\?.*)?$/, "_files/");
+  const ver = `${metadata.stats.generated}_${layer.width}x${layer.height}_${layer.pixelated ? "px" : "hd"}`;
+  const fmt = layer.format || "webp";
+  return {
+    width: layer.width,
+    height: layer.height,
+    tileSize: 256,
+    tileOverlap: 1,
+    minLevel: 0,
+    maxLevel: layer.max_level,
+    getTileUrl(level, x, y) {
+      return `${tilesBase}${level}/${x}_${y}.${fmt}?v=${ver}`;
+    },
+  };
+}
+
 function getCurrentImageZoom() {
   if (!viewer || !viewer.world || viewer.world.getItemCount() === 0) return null;
   const item = viewer.world.getItemAt(0);
@@ -446,7 +463,7 @@ function switchLayer(layerId) {
     renderMapOverlays();
   });
 
-  viewer.open(next.dzi);
+  viewer.open(buildTileSource(next));
 }
 
 function toggleLabels() {
@@ -503,7 +520,7 @@ function initViewer() {
   viewer = OpenSeadragon({
     element: osdContainer,
     drawer: "canvas",
-    tileSources: defaultLayer.dzi,
+    tileSources: buildTileSource(defaultLayer),
     showNavigationControl: false,
     showNavigator: true,
     navigatorPosition: "BOTTOM_RIGHT",
