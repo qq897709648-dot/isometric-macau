@@ -555,3 +555,28 @@ def test_export_next_template_harmonizes_anchor_water(tmp_path: Path):
             assert abs(ch - tgt) <= 3, f"Anchor water not harmonized: {px}"
     # Target (0, 0) center stays raw render untouched
     assert tpl.getpixel((256, 256)) == raw_color
+
+
+def test_auto_planner_optional_priority_queue(tmp_path: Path):
+    _, conn = init_db(tmp_path, SAMPLE_CONFIG)
+    blob = _png(Image.new("RGB", (64, 64), (80, 120, 130)))
+    for qx, qy in [(0, 6), (1, 6), (5, 2)]:
+        upsert_quadrant_render(conn, SAMPLE_CONFIG, qx, qy, blob)
+    conn.commit()
+
+    pq = [(-1, 5, [3], "User Box 1 Step 1"), (0, 5, [3], "User Box 1 Step 2")]
+    p1 = plan_next_tile(conn, SAMPLE_CONFIG, priority_queue=pq)
+    assert p1["done"] is False
+    assert (p1["qx"], p1["qy"], p1["targets"]) == (-1, 5, "3")
+    assert p1["infill_mode"] == "priority-1quad"
+
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, 0, 6, blob)
+    conn.commit()
+    p2 = plan_next_tile(conn, SAMPLE_CONFIG, priority_queue=pq)
+    assert (p2["qx"], p2["qy"], p2["targets"]) == (0, 5, "3")
+
+    upsert_quadrant_generation(conn, SAMPLE_CONFIG, 1, 6, blob)
+    conn.commit()
+    p3 = plan_next_tile(conn, SAMPLE_CONFIG, priority_queue=pq)
+    assert p3["target_coords"] == [[5, 2]]
+    conn.close()

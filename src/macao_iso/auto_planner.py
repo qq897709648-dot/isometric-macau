@@ -420,15 +420,64 @@ def _choose_target_subset(
     return subsets[0]
 
 
+def load_priority_queue(path: Path | None) -> list[tuple[int, int, list[int], str]]:
+    """Load optional user-prioritized tile queue from JSON."""
+    if path is None or not path.exists():
+        return []
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    items: list[tuple[int, int, list[int], str]] = []
+    for entry in raw:
+        ox = int(entry["qx"])
+        oy = int(entry["qy"])
+        indices = [int(i) for i in entry["target_indices"]]
+        hint = str(entry.get("hint", "User-prioritized region"))
+        items.append((ox, oy, indices, hint))
+    return items
+
+
 def plan_next_tile(
     conn: sqlite3.Connection,
     config: dict[str, Any],
+    priority_queue: list[tuple[int, int, list[int], str]] | None = None,
 ) -> dict[str, Any]:
     """Select the next optimal 2x2 Omni-Infill tile following tiered expansion rules."""
     existing, generated, ai_generated = _load_db_state(conn)
     remaining = existing - generated
     stats = get_detailed_stats(conn)
     landmark_pts = _landmark_quadrant_centers(config)
+
+    # Phase -1: Optional user-selected priority queue (e.g., work/priority_queue.json)
+    if priority_queue:
+        for ox, oy, idx_list, hint in priority_queue:
+            undone = [
+                i
+                for i in idx_list
+                if (ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]) in existing
+                and (ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]) not in ai_generated
+            ]
+            if undone:
+                tcoords = [
+                    [ox + QUADRANT_OFFSETS[i][0], oy + QUADRANT_OFFSETS[i][1]]
+                    for i in undone
+                ]
+                if len(undone) == 1:
+                    mode = "priority-1quad"
+                elif len(undone) == 2:
+                    mode = "priority-2quad"
+                else:
+                    mode = f"priority-{len(undone)}quad"
+                return {
+                    "done": False,
+                    "qx": ox,
+                    "qy": oy,
+                    "targets": ",".join(str(i) for i in undone),
+                    "target_indices": undone,
+                    "target_coords": tcoords,
+                    "phase": classify_quadrant_phase(config, tcoords[0][0], tcoords[0][1]),
+                    "infill_mode": mode,
+                    "zone_hint": hint,
+                    "stats": stats,
+                }
 
     # Phase 0: Curated W4-W13 corridor (checked against ai_generated so landmarks stay protected)
     for ox, oy, idx_list, hint in CURATED_W4_W13:
@@ -688,7 +737,9 @@ def main() -> None:
         if args.command == "status":
             print(json.dumps(get_status_summary(conn, config), ensure_ascii=False, indent=2))
         else:
-            plan = plan_next_tile(conn, config)
+            pq_path = args.gen_dir / "work" / "priority_queue.json"
+            priority_queue = load_priority_queue(pq_path)
+            plan = plan_next_tile(conn, config, priority_queue=priority_queue)
             if not plan["done"] and args.export_out is not None:
                 export_next_template(conn, plan, args.export_out, border_px=args.border_px)
                 plan["template_path"] = str(args.export_out.resolve())
